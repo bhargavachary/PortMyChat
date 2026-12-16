@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.0.0 (2026-12-16)
+First public release.
+
+- Settings page for lasting defaults; the overlay keeps per-chat actions, in a Simple view with an Advanced toggle
+- Load speed: Fast / Normal / Thorough. Loading waits for the page to go quiet (DOM, network, visible spinners) and only trusts the beginning after several unchanged rounds
+- Honest coverage label on every capture and export: whole chat, partial, or only what's loaded on the page
+- A full capture now survives scrolling on virtualised sites and goes stale only on new or growing messages
+- Media exports as one ZIP (chat file, media/, info.json listing every file and anything that couldn't be fetched); image hosts are asked for only when needed
+- PDF export through a clean print view with images; Chrome's "Save as PDF"
+- Jump to the first or last captured message, or to any message from the list
+- Customisable hand-off note and file-name pattern
+
+- Live updates: the open panel follows the chat as it changes (new messages, streaming replies, switching chats) without a refresh, and keeps your filters and ticks when it's the same chat. The watcher only runs while the panel is open and checks at most every 0.7 s
+- Floating overlay on any page, one per tab; opens from the toolbar icon or ⌥⇧P, and is removed completely on close
+- No site access until clicked (`activeTab`); runs 100% locally
+- Five independent detection methods, with Auto choosing the most complete, plus "Teach it" for any site
+- Load full chat: captures long and lazy-loaded threads and expands "Show more"; for very long chats it runs one detection method per step, reads only messages near the screen, never extracts the same message twice, and pauses every 90 seconds (or 500 messages) to ask "Keep going?", stopping safely if there's no answer
+- Export by Recent (last 10/20/50/100 exchanges or messages), Range, Keywords (any/all, exclusions, paired turns), Dates or picked messages, and by sender
+- Content: chat, chat + media, media only, code, links
+- Formats: Context pack (XML), Markdown, Plain text, JSON; timestamps and an optional hand-off note
+- Media download to `Downloads/PortMyChat/<chat>/`, with links rewritten to the local files
+- Stash and Insert into another chat
+- Report a problem: structure-only diagnostics to GitHub issues

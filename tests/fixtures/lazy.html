@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lazy chat - Claude</title>
+<style>body{margin:0;font:15px system-ui} #thread{height:100vh;overflow-y:auto} article{min-height:120px;padding:12px;border-bottom:1px solid #eee} .sr-only{position:absolute;width:1px;height:1px;overflow:hidden}</style></head>
+<body><div id="thread"><div id="spinner" hidden role="progressbar" aria-busy="true">Loading…</div><main id="list"></main></div>
+<script>
+// Behaves like a lazy, virtualised chat: 300 messages, newest 20 shown, older pages arrive after a network round trip
+// when you near the top, and messages far from the screen are unmounted.
+const TOTAL = 300, PAGE = 20, thread = document.getElementById('thread'), list = document.getElementById('list'), spinner = document.getElementById('spinner');
+let loadedFrom = TOTAL - PAGE, loading = false;
+const msg = i => { const a = document.createElement('article'); a.dataset.i = i;
+  const user = i % 2 === 0; a.innerHTML = `<h2 class="sr-only">${user ? 'You said:' : 'Claude responded:'} m${i}</h2><p>Message number ${i} ${user ? 'question' : 'answer'}</p>`; return a; };
+for (let i = loadedFrom; i < TOTAL; i++) list.append(msg(i));
+thread.scrollTop = thread.scrollHeight;
+thread.addEventListener('scroll', async () => {
+  if (loading || loadedFrom === 0 || thread.scrollTop > 300) return;
+  loading = true; spinner.hidden = false;
+  await fetch('/chatgpt-legacy.html?older=' + loadedFrom + '&t=' + Math.random());      // real network request
+  await new Promise(r => setTimeout(r, 300 + Math.random() * 900));                        // slow, jittery server
+  const from = Math.max(0, loadedFrom - PAGE), before = thread.scrollHeight;
+  const frag = document.createDocumentFragment();
+  for (let i = from; i < loadedFrom; i++) frag.append(msg(i));
+  list.prepend(frag); loadedFrom = from;
+  thread.scrollTop += thread.scrollHeight - before;                                         // keep position, like real sites
+  spinner.hidden = true; loading = false;
+});
+// Virtualisation: unmount message bodies far from the screen.
+setInterval(() => { const vh = thread.clientHeight;
+  for (const a of list.children) { const r = a.getBoundingClientRect(); const far = r.bottom < -4 * vh || r.top > 5 * vh;
+    if (far && !a.dataset.ghost) { a.dataset.ghost = a.innerHTML; a.innerHTML = ''; } else if (!far && a.dataset.ghost) { a.innerHTML = a.dataset.ghost; delete a.dataset.ghost; } } }, 150);
+</script></body></html>

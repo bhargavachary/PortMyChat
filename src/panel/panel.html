@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PortMyChat</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body class="simple">
+  <header class="appbar">
+    <img src="../../icons/48.png" class="logo" alt="">
+    <h1 class="appbar-title">PortMyChat</h1>
+    <span id="siteChip" class="assist-chip" hidden><span class="dot"></span><span id="siteName"></span></span>
+    <button id="advToggle" class="icon-btn" aria-pressed="false" title="Show advanced options" aria-label="Show advanced options">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+    </button>
+    <button id="settings" class="icon-btn" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+    </button>
+    <button id="rescan" class="icon-btn" title="Rescan this chat" aria-label="Rescan this chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+    </button>
+    <button id="dock" class="icon-btn adv" title="Move to the other side" aria-label="Move to the other side">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/></svg>
+    </button>
+    <button id="close" class="icon-btn" title="Close (Esc)" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+    </button>
+  </header>
+  <div class="progress" id="progress" hidden><div class="bar"></div></div>
+
+  <section id="empty" class="empty" hidden>
+    <div class="empty-art"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg></div>
+    <h2 id="emptyTitle">Open a chat</h2>
+    <p id="emptyText">Open a conversation on ChatGPT, Claude, Gemini or another AI chat. PortMyChat finds its messages automatically.</p>
+  </section>
+
+  <main id="app">
+    <!-- Capture -->
+    <section class="card" id="cardDetect" hidden>
+      <div class="card-head">
+        <div>
+          <div class="headline"><span id="count">0</span> messages</div>
+          <div class="supporting" id="summary"></div>
+        </div>
+        <button id="loadAll" class="btn tonal" title="Scroll through the whole chat so every message is captured">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11h3v10h2V11h3l-4-4-4 4zM4 3v2h16V3H4z"/></svg><span>Load full chat</span>
+        </button>
+      </div>
+      <div id="coverage" class="coverage" role="status"></div>
+      <div id="checkpoint" class="checkpoint" role="alertdialog" aria-labelledby="checkpointText" hidden>
+        <div id="checkpointText"></div>
+        <div class="supporting">Long chats take a while. If you don’t answer, it stops in a minute and keeps what it has.</div>
+        <div class="chip-row end"><button class="btn text sm" data-decide="stop">Stop here</button><button class="btn tonal sm" data-decide="continue">Keep going</button></div>
+      </div>
+      <div class="jump-row">
+        <span class="supporting">Go to</span>
+        <button class="btn text sm" data-jump="first" title="Scroll the page to the first captured message">⤒ First message</button>
+        <button class="btn text sm" data-jump="last" title="Scroll the page to the last captured message">⤓ Last message</button>
+        <span class="supporting speed" id="speedNote"></span>
+      </div>
+      <div id="cacheNote" class="note adv" hidden><span id="cacheText"></span><button class="btn text sm" id="clearCache">Use live view</button></div>
+      <div class="adv">
+        <div class="label-sm">Detection method</div>
+        <div id="methods" class="chip-row" role="radiogroup" aria-label="Detection method"></div>
+        <details class="more">
+          <summary>Detection wrong? Teach it</summary>
+          <p class="supporting">Press a button, then click one message of that kind in the chat. PortMyChat remembers the pattern for this site.</p>
+          <div class="chip-row">
+            <button class="btn outlined sm" data-teach="user">Pick one of my messages</button>
+            <button class="btn outlined sm" data-teach="assistant">Pick an AI reply</button>
+            <button class="btn text sm" id="forget">Forget</button>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- What to export -->
+    <section class="card" id="cardWhat" hidden>
+      <h2 class="title-md">What to export</h2>
+      <div class="label-sm">Messages</div>
+      <div class="chip-row" id="scope" role="radiogroup" aria-label="Messages">
+        <button class="filter-chip" data-v="all">All</button>
+        <button class="filter-chip" data-v="last">Recent</button>
+        <button class="filter-chip" data-v="keywords">Keywords</button>
+        <button class="filter-chip adv" data-v="range">Range</button>
+        <button class="filter-chip adv" data-v="dates">Dates</button>
+        <button class="filter-chip adv" data-v="picked">Picked</button>
+      </div>
+
+      <div class="panel" data-panel="last" hidden>
+        <div class="chip-row" id="lastPreset" role="radiogroup" aria-label="How many">
+          <button class="filter-chip" data-v="10">Last 10</button>
+          <button class="filter-chip" data-v="20">Last 20</button>
+          <button class="filter-chip" data-v="50">Last 50</button>
+          <button class="filter-chip" data-v="100">Last 100</button>
+        </div>
+        <div class="field-row adv">
+          <label class="field"><span>Or exactly</span><input id="lastN" type="number" min="1" value="20"></label>
+          <div class="segmented sm wide" id="lastUnit" role="radiogroup" aria-label="Count"><button data-v="turns">Exchanges</button><button data-v="messages">Messages</button></div>
+        </div>
+        <div class="supporting">An exchange is one of your prompts plus its reply.</div>
+      </div>
+      <div class="panel" data-panel="range" hidden>
+        <div class="field-row">
+          <label class="field"><span>From #</span><input id="from" type="number" min="1"></label>
+          <label class="field"><span>To #</span><input id="to" type="number" min="1"></label>
+        </div>
+      </div>
+      <div class="panel" data-panel="keywords" hidden>
+        <label class="field wide"><span>Keywords</span><input id="kw" type="text" placeholder="pricing, schema, -draft" autocomplete="off"></label>
+        <div class="supporting">Separate with commas. Put <b>-</b> before a word to exclude it.</div>
+        <div class="field-row adv">
+          <div class="segmented sm" id="kwMode" role="radiogroup" aria-label="Match"><button data-v="any">Any</button><button data-v="all">All</button></div>
+          <label class="switch-row inline"><span>+ paired turn</span><input type="checkbox" id="pair" class="switch"></label>
+        </div>
+      </div>
+      <div class="panel" data-panel="dates" hidden>
+        <div class="field-row">
+          <label class="field"><span>From</span><input id="dFrom" type="datetime-local"></label>
+          <label class="field"><span>To</span><input id="dTo" type="datetime-local"></label>
+        </div>
+        <div class="supporting" id="dateHint"></div>
+      </div>
+
+      <div class="label-sm">Content</div>
+      <div class="chip-row" id="content" role="radiogroup" aria-label="Content">
+        <button class="filter-chip" data-v="text">Chat</button>
+        <button class="filter-chip" data-v="textmedia">Chat + media</button>
+        <button class="filter-chip adv" data-v="media">Media only</button>
+        <button class="filter-chip adv" data-v="code">Code</button>
+        <button class="filter-chip adv" data-v="links">Links</button>
+      </div>
+
+      <div class="adv">
+        <div class="label-sm">Sender</div>
+        <div class="segmented" id="sender" role="radiogroup" aria-label="Sender">
+          <button data-v="all">Everyone</button><button data-v="user">Only me</button><button data-v="assistant">Only AI</button>
+        </div>
+        <div class="list-head">
+          <span class="supporting" id="selInfo"></span>
+          <span><button class="btn text sm" id="selAll">Select all</button><button class="btn text sm" id="selNone">Clear</button></span>
+        </div>
+        <div id="list" class="list" role="list"></div>
+        <div class="supporting list-hint">Tick to pick messages · click a message’s number to jump to it in the chat</div>
+      </div>
+    </section>
+
+    <!-- Format -->
+    <section class="card" id="cardFormat" hidden>
+      <h2 class="title-md">Format</h2>
+      <div class="chip-row" id="format" role="radiogroup" aria-label="Format">
+        <button class="filter-chip" data-v="pack" title="XML-tagged; best for pasting into Claude, ChatGPT or Gemini">Context pack</button>
+        <button class="filter-chip" data-v="md">Markdown</button>
+        <button class="filter-chip" data-v="pdf" title="A clean, printable document; includes images">PDF</button>
+        <button class="filter-chip adv" data-v="txt">Plain text</button>
+        <button class="filter-chip adv" data-v="json">JSON</button>
+      </div>
+      <div class="adv">
+        <label class="switch-row"><span>Timestamps</span><input type="checkbox" id="optTime" class="switch"></label>
+        <label class="switch-row"><span>Hand-off note for the new chat</span><input type="checkbox" id="optHandoff" class="switch"></label>
+        <details class="more" id="previewBox"><summary>Preview</summary><textarea id="preview" readonly aria-label="Export preview"></textarea></details>
+      </div>
+    </section>
+
+    <!-- Stash -->
+    <section class="card" id="cardStash">
+      <h2 class="title-md">Stash <span class="supporting">· open another chat, then Insert</span></h2>
+      <div id="stash"></div>
+    </section>
+
+    <footer class="foot">
+      <div class="foot-row">
+        <span class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>Runs 100% in your browser</span>
+        <span id="version" class="supporting"></span>
+      </div>
+      <div class="foot-row links">
+        <a id="repo" class="btn text sm" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>Open source</a>
+        <button id="report" class="btn text sm" title="Copies a structure-only report (no chat text) and opens GitHub issues"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8h-2.81a5.985 5.985 0 0 0-1.82-1.96L17 4.41 15.59 3l-2.17 2.17a6.002 6.002 0 0 0-2.83 0L8.41 3 7 4.41l1.62 1.63C7.88 6.55 7.26 7.22 6.81 8H4v2h2.09c-.05.33-.09.66-.09 1v1H4v2h2v1c0 .34.04.67.09 1H4v2h2.81c1.04 1.79 2.97 3 5.19 3s4.15-1.21 5.19-3H20v-2h-2.09c.05-.33.09-.66.09-1v-1h2v-2h-2v-1c0-.34-.04-.67-.09-1H20V8zm-6 8h-4v-2h4v2zm0-4h-4v-2h4v2z"/></svg>Report a problem</button>
+        <a id="donate" class="btn text sm" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg>Support</a>
+      </div>
+    </footer>
+  </main>
+
+  <div class="actionbar" id="actionbar" hidden>
+    <div class="stats" id="stats" aria-live="polite"></div>
+    <div class="actions">
+      <button id="stashBtn" class="icon-btn" title="Save to stash" aria-label="Save to stash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg></button>
+      <button id="download" class="btn tonal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg><span>Download</span></button>
+      <button id="copy" class="btn filled"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg><span>Copy</span></button>
+    </div>
+  </div>
+
+  <div id="snackbar" class="snackbar" role="status" aria-live="polite"></div>
+  <script src="../shared/protocol.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

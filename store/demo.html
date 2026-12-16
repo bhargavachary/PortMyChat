@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Database design for a habit tracker</title>
+<style>
+  body { margin: 0; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background: #f7f7f8; color: #1f1f1f; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 24px 120px; }
+  article { margin: 0 0 22px; } .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .you { display: flex; justify-content: flex-end; } .you .bubble { background: #e8eef7; border-radius: 18px; padding: 10px 16px; max-width: 75%; }
+  .ai .body { padding: 2px 4px; } pre { background: #1e1e1e; color: #e6e6e6; padding: 14px; border-radius: 10px; overflow: auto; font-size: 13px; }
+  table { border-collapse: collapse; } td, th { border: 1px solid #ddd; padding: 6px 12px; } [role=toolbar] { font-size: 12px; color: #888; }
+  .you [role=toolbar] { text-align: right; }
+  header { position: sticky; top: 0; background: #f7f7f8; padding: 14px 24px; border-bottom: 1px solid #e5e5e5; font-weight: 600; }
+</style></head><body>
+<header>Database design for a habit tracker</header>
+<main>
+<article aria-label="Message 1 of 6" class="you"><div><h3 class="sr-only">You said: Design a schema</h3><div class="bubble">I'm building a habit tracker. Can you design a simple Postgres schema for users, habits and daily check-ins?</div><div role="toolbar"><span title="12/14/2026, 9:12:04 AM">Sun 9:12 AM</span> <button>Edit</button></div></div></article>
+<article aria-label="Message 2 of 6" class="ai"><h3 class="sr-only">Assistant responded: Here's a schema</h3><div class="body"><p>Here's a lean schema with <strong>three tables</strong>:</p>
+<pre><code class="language-sql">CREATE TABLE users  (id uuid PRIMARY KEY, email text UNIQUE NOT NULL);
+CREATE TABLE habits (id uuid PRIMARY KEY, user_id uuid REFERENCES users, name text NOT NULL);
+CREATE TABLE checkins (habit_id uuid REFERENCES habits, day date, PRIMARY KEY (habit_id, day));</code></pre>
+<p>The composite key on <code>checkins</code> prevents double check-ins on the same day.</p></div><div role="toolbar"><span title="12/14/2026, 9:12:31 AM">9:12 AM</span> <button aria-label="Good response">👍</button></div></article>
+<article aria-label="Message 3 of 6" class="you"><div><h3 class="sr-only">You said: Streaks</h3><div class="bubble">How do I calculate the current streak efficiently?</div><div role="toolbar"><span title="12/15/2026, 8:40:10 PM">Mon 8:40 PM</span> <button>Edit</button></div></div></article>
+<article aria-label="Message 4 of 6" class="ai"><h3 class="sr-only">Assistant responded: Use gaps and islands</h3><div class="body"><p>Use the <em>gaps-and-islands</em> pattern: subtract a row number from each date, then group by the difference. It runs in a single index scan.</p></div><div role="toolbar"><span title="12/15/2026, 8:40:44 PM">8:40 PM</span> <button aria-label="Good response">👍</button></div></article>
+<article aria-label="Message 5 of 6" class="you"><div><h3 class="sr-only">You said: Pricing</h3><div class="bubble">Compare hosting options for under 1,000 users.</div><div role="toolbar"><span title="12/16/2026, 10:05:00 AM">Today 10:05 AM</span> <button>Edit</button></div></div></article>
+<article aria-label="Message 6 of 6" class="ai"><h3 class="sr-only">Assistant responded: Options</h3><div class="body">
+<table><tr><th>Option</th><th>Free tier</th><th>Paid from</th></tr><tr><td>Managed Postgres A</td><td>500 MB</td><td>$25/mo</td></tr><tr><td>Managed Postgres B</td><td>1 GB</td><td>$19/mo</td></tr><tr><td>Self-hosted VPS</td><td>—</td><td>$6/mo</td></tr></table></div>
+<div role="toolbar"><span title="12/16/2026, 10:05:30 AM">10:05 AM</span> <button aria-label="Good response">👍</button></div></article>
+</main></body></html>

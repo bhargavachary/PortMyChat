@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PortMyChat · Settings</title>
+  <link rel="stylesheet" href="../panel/panel.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <header class="top">
+    <img src="../../icons/48.png" alt="">
+    <h1>PortMyChat settings</h1>
+    <span class="supporting" id="version"></span>
+  </header>
+
+  <main class="settings">
+    <nav class="toc" aria-label="Sections">
+      <a href="#s-view">View</a><a href="#s-export">Export defaults</a><a href="#s-loading">Loading</a>
+      <a href="#s-detection">Detection</a><a href="#s-data">Stash &amp; data</a><a href="#s-about">About</a>
+    </nav>
+
+    <section class="card" id="s-view">
+      <h2 class="title-md">View</h2>
+      <div class="row">
+        <div><div class="lbl">Panel opens in</div><div class="supporting">Simple shows the everyday options. Advanced adds detection methods, ranges, dates, picking messages, sender, plain text, JSON and a preview. You can also switch with the sliders icon in the panel.</div></div>
+        <div class="segmented" data-pref="mode"><button data-v="simple">Simple</button><button data-v="advanced">Advanced</button></div>
+      </div>
+    </section>
+
+    <section class="card" id="s-export">
+      <h2 class="title-md">Export defaults</h2>
+      <div class="row">
+        <div><div class="lbl">Format</div><div class="supporting">Context pack is XML-tagged and works best when pasted into another AI.</div></div>
+        <select data-pref="format">
+          <option value="pack">Context pack</option><option value="md">Markdown</option><option value="pdf">PDF</option>
+          <option value="txt">Plain text</option><option value="json">JSON</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><div class="lbl">Content</div></div>
+        <select data-pref="content">
+          <option value="text">Chat</option><option value="textmedia">Chat + media</option><option value="media">Media only</option>
+          <option value="code">Code only</option><option value="links">Links only</option>
+        </select>
+      </div>
+      <label class="switch-row"><span><span class="lbl">Timestamps</span><span class="supporting block">Exact where the site shows them; “≈” when taken from the date divider above a message.</span></span><input type="checkbox" class="switch" data-pref="withTime"></label>
+      <label class="switch-row"><span><span class="lbl">Media as one ZIP</span><span class="supporting block">Chat file, a media folder and info.json in a single download. Off: separate files in a folder.</span></span><input type="checkbox" class="switch" data-pref="zipMedia"></label>
+      <label class="switch-row"><span class="lbl">Hand-off note at the top of exports</span><input type="checkbox" class="switch" data-pref="handoff"></label>
+      <div class="field wide">
+        <span>Hand-off note text · <code>{site}</code> and <code>{title}</code> are filled in</span>
+        <textarea data-pref="handoffText" rows="4"></textarea>
+        <div><button class="btn text sm" id="resetHandoff">Restore the default text</button></div>
+      </div>
+      <div class="field wide">
+        <span>File name · <code>{title}</code> <code>{site}</code> <code>{date}</code> <code>{time}</code></span>
+        <input type="text" data-pref="fileName" spellcheck="false">
+        <div class="supporting">Example: <b id="namePreview"></b></div>
+      </div>
+    </section>
+
+    <section class="card" id="s-loading">
+      <h2 class="title-md">Loading long chats</h2>
+      <div class="lbl">Load speed</div>
+      <div class="speed-cards" data-pref="loadSpeed" role="radiogroup" aria-label="Load speed">
+        <button data-v="fast"><b>Fast</b><span>Big steps, short waits. Fine for quick, fully loaded pages.</span></button>
+        <button data-v="normal"><b>Normal</b><span>Balanced. Waits for each part of the chat to finish loading.</span></button>
+        <button data-v="thorough"><b>Thorough</b><span>Slow scrolling in small steps with long waits. Use for very long chats or slow connections.</span></button>
+      </div>
+      <label class="switch-row"><span><span class="lbl">Open “Show more” on long messages</span><span class="supporting block">So the full text of collapsed messages is captured.</span></span><input type="checkbox" class="switch" data-pref="expandShowMore"></label>
+      <label class="switch-row"><span><span class="lbl">Include thinking &amp; tool steps</span><span class="supporting block">Reasoning summaries and tool calls some assistants show. Off keeps exports clean.</span></span><input type="checkbox" class="switch" data-pref="thinking"></label>
+      <div class="row">
+        <div><div class="lbl">Checkpoint on long loads</div><div class="supporting">Pause and ask “Keep going?” after this long or this many messages, whichever comes first.</div></div>
+        <div class="inline-fields">
+          <label class="field"><span>Seconds</span><input type="number" min="15" max="3600" data-pref="checkpointSeconds"></label>
+          <label class="field"><span>Messages</span><input type="number" min="50" max="100000" data-pref="checkpointMessages"></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s-detection">
+      <h2 class="title-md">Detection</h2>
+      <p class="supporting">PortMyChat finds messages in five independent ways and picks the most complete. Patterns you teach and methods you chose are remembered per site.</p>
+      <div id="learned"></div>
+      <div id="methodsBySite"></div>
+    </section>
+
+    <section class="card" id="s-data">
+      <h2 class="title-md">Stash &amp; data</h2>
+      <div class="row"><div><div class="lbl">Stash</div><div class="supporting" id="stashInfo"></div></div><button class="btn outlined sm" id="clearStash">Clear stash</button></div>
+      <div class="row"><div><div class="lbl">Image sites you allowed</div><div class="supporting" id="permInfo">None</div></div><button class="btn outlined sm" id="revokePerms">Remove access</button></div>
+      <div class="row"><div><div class="lbl">Reset</div><div class="supporting">Restore every setting to its default. Your stash is kept.</div></div><button class="btn outlined sm" id="resetAll">Reset settings</button></div>
+    </section>
+
+    <section class="card" id="s-about">
+      <h2 class="title-md">About</h2>
+      <p class="supporting">PortMyChat is free and open source (MIT). It has no servers and no tracking. Everything happens in your browser, and it can only read a page after you click its icon there.</p>
+      <div class="chip-row">
+        <a class="btn text sm" id="repo" target="_blank" rel="noopener">Source on GitHub</a>
+        <a class="btn text sm" id="issues" target="_blank" rel="noopener">Report a problem</a>
+        <a class="btn text sm" id="donate" target="_blank" rel="noopener">☕ Support</a>
+      </div>
+    </section>
+  </main>
+
+  <div id="snackbar" class="snackbar" role="status" aria-live="polite"></div>
+  <script src="../shared/protocol.js"></script>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

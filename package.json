@@ -1,0 +1,16 @@
+{
+  "name": "portmychat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension: move AI chats between ChatGPT, Claude and Gemini.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "package": "bash scripts/package.sh"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}
