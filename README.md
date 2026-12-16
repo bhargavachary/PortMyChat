@@ -36,7 +36,9 @@ Click the gear in the panel (or *Extension options*) to set lasting defaults: vi
 
 ## Loading long chats
 
-**Load full chat** first reaches the true beginning of the thread. It scrolls the way a person would, waits until the page is quiet (no DOM changes, no network activity, no visible spinner), and only trusts the beginning once the top stays unchanged across several quiet rounds. It then walks down capturing every message, including ones the site unloads as you scroll. **Thorough** speed scrolls in smaller steps with longer waits for slow or very long chats. On very long chats it pauses every 90 seconds or 500 messages and asks "Keep going?".
+**Exact loading on ChatGPT.** On ChatGPT, **Load full chat** reads the whole conversation from ChatGPT's own data, using the sign-in you already have in that tab. It is fast and complete: every message on the branch you see, with exact timestamps, and no scrolling. The request goes only to chatgpt.com, the same site you are on; the sign-in token is used once and never stored. It can be turned off in Settings → Loading. If it fails, PortMyChat falls back to scrolling. (In a real 208-message chat, scrolling found 121 messages and exact loading found all 208, in 8 seconds.)
+
+**Everywhere else**, Load full chat first reaches the true beginning of the thread. It scrolls the way a person would, waits until the page is quiet (no DOM changes, no network activity, no visible spinner), and only trusts the beginning once the top stays unchanged across several quiet rounds. It then walks down capturing every message, including ones the site unloads as you scroll. **Thorough** speed scrolls in smaller steps with longer waits for slow or very long chats. On very long chats it pauses every 90 seconds or 500 messages and asks "Keep going?".
 
 ## Built not to break
 

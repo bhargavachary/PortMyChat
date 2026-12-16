@@ -17,7 +17,9 @@
     let fromCache = false, cacheAt = null;
     // A full capture stays valid while everything on the page is already in it. It goes stale when a message
     // appears that it never saw (new message, another chat) or when its last message is still growing.
-    if (P.cache && messages.length) {
+    if (P.cache && messages.length && P.cache.source === 'site') {
+      if (!P.sitedata.stillMatches(P.cache, messages)) P.cache = null;
+    } else if (P.cache && messages.length) {
       const c = P.cache;
       const unseen = messages.some(m => m.parts.some(k => !c.partKeys.has(k)));
       const tail = messages[messages.length - 1];
@@ -84,7 +86,20 @@
     [MSG.SCAN]: scan,
     [MSG.LOAD]: async req => {
       P.loading = true;
-      try { return await P.loader.fullLoad(req); } finally { P.loading = false; }
+      try {
+        // Exact loading first where the site allows it; scrolling is the fallback.
+        if (req.siteData !== false && P.sitedata.supported()) {
+          const t0 = Date.now();
+          const r = await P.sitedata.read();
+          if (r.ok) {
+            P.cache = { source: 'site', path: location.pathname, messages: r.messages, at: new Date().toISOString(), complete: true, topReached: true };
+            return { ok: true, method: 'site', count: r.messages.length, complete: true, seconds: Math.round((Date.now() - t0) / 1000) };
+          }
+          const s = await P.loader.fullLoad(req);
+          return { ...s, method: 'scroll', siteDataError: r.error };
+        }
+        return { ...(await P.loader.fullLoad(req)), method: 'scroll' };
+      } finally { P.loading = false; }
     },
     [MSG.STOP]: () => (P.loader.stop(), { ok: true }),
     [MSG.DECIDE]: req => (P.loader.decide(req.choice), { ok: true }),

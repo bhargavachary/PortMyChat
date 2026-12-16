@@ -8,7 +8,7 @@ PortMyChat is a browser extension that exports AI chat conversations you can alr
 
 **What it reads.** The conversation shown on that page: message text, timestamps, and links to images or files in the chat.
 
-**Where data goes.** Nowhere. All processing happens inside your browser. PortMyChat has no servers, analytics, advertising or tracking, and makes no network requests of its own. The only exceptions are downloading media you ask it to save, and the pages you choose to open, such as GitHub or the donation link.
+**Where data goes.** Nowhere. All processing happens inside your browser. PortMyChat has no servers, analytics, advertising or tracking, and makes no network requests of its own. The only exceptions are downloading media you ask it to save; on ChatGPT, reading the open chat from chatgpt.com itself when you press Load full chat ("Exact loading", which uses your existing sign-in in that tab, never stores it, and can be turned off in Settings); and the pages you choose to open, such as GitHub or the donation link.
 
 **What is stored on your device.** Your settings, any detection patterns you teach it, and up to 10 "stashed" exports, kept in Chrome's local extension storage. Removing the extension deletes them.
 

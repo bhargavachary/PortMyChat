@@ -16,7 +16,7 @@ Switching AI assistants shouldn't mean starting over. PortMyChat turns any ChatG
 • Only your prompts, only the AI's replies, or both
 • Chat, chat + media, media only, code only, or links only
 • Context pack (XML), Markdown, Plain text or JSON, with timestamps
-• Load full chat captures very long threads completely
+• Load full chat captures very long threads completely (on ChatGPT it reads the exact chat data directly, no scrolling)
 • Chat + media as one tidy ZIP, or a clean PDF
 • Load speed (Fast / Normal / Thorough) and an honest "whole chat" check
 • Simple view for everyone, Advanced for power users, and a settings page
@@ -32,7 +32,7 @@ Kept minimal on purpose. Fixes come first; new features may take time.
 Export the AI chat conversation on the current page into portable text or files, and insert saved exports into another chat.
 
 ## Permission justifications
-- **activeTab:** read the chat on the current tab only after the user clicks the toolbar icon or presses the shortcut.
+- **activeTab:** read the chat on the current tab only after the user clicks the toolbar icon or presses the shortcut. On ChatGPT, pressing Load full chat also reads that open chat from chatgpt.com itself, with the session already in the tab (no other site, nothing stored; can be turned off).
 - **scripting:** inject the export panel and reader into that tab on click.
 - **storage:** save the user's settings, taught detection patterns and up to 10 stashed exports locally.
 - **downloads:** save exports and the chat's images or files to the user's Downloads folder when they press Download.

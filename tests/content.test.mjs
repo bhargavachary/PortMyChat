@@ -247,3 +247,65 @@ test('A full capture survives scrolling (virtualised pages) but not a growing la
   r = await scan(page);
   assert.equal(r.fromCache, false, 'last reply grew → capture is stale');
 });
+
+test('ChatGPT hidden measurement copy of the thread is ignored', async () => {
+  const page = loadPage('chatgpt-2026.html', 'https://chatgpt.com/c/abc');
+  const { window } = page;
+  const doc = window.document;
+  // ChatGPT keeps an invisible duplicate (Tailwind .invisible = visibility:hidden).
+  const style = doc.createElement('style');
+  style.textContent = '.invisible{visibility:hidden}';
+  doc.head.appendChild(style);
+  const copy = doc.createElement('div');
+  copy.className = 'invisible contents';
+  copy.innerHTML = doc.querySelector('.thread-scroll-container').innerHTML;
+  doc.body.insertBefore(copy, doc.body.firstChild);
+  const counts = Object.fromEntries(page.P.detect.summary(page.P.detect.evaluate()).map(s => [s.id, s.count]));
+  assert.equal(counts.native, 4);
+  const r = await scan(page);
+  assert.equal(r.messages.length, 4);
+});
+
+test('ChatGPT exact loading: walks the visible branch and keeps only readable messages', async () => {
+  const { P } = loadPage('chatgpt-2026.html', 'https://chatgpt.com/c/6ae33f95-1adc-83ee-9481-4c68cc2f1271');
+  const n = (id, parent, role, content, extra = {}) => ({ id, parent, message: role && { id, author: { role }, create_time: 1765000000 + id.length, recipient: 'all', content, metadata: {}, ...extra } });
+  const conv = {
+    current_node: 'a3',
+    mapping: {
+      root: n('root', null, null),
+      sys: n('sys', 'root', 'system', { content_type: 'text', parts: ['sys'] }),
+      u1: n('u1', 'sys', 'user', { content_type: 'multimodal_text', parts: [{ content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-9' }, 'What is this?'] }, { metadata: { attachments: [{ id: 'file-9', name: 'car.jpg' }] } }),
+      th: n('th', 'u1', 'assistant', { content_type: 'thoughts', thoughts: [] }),
+      tool: n('tool', 'th', 'assistant', { content_type: 'code', text: 'search()' }, { recipient: 'web' }),
+      a1: n('a1', 'tool', 'assistant', { content_type: 'text', parts: ['It is a car citeturn0.'] }),
+      a1b: n('a1b', 'a1', 'assistant', { content_type: 'text', parts: ['More detail.'] }),
+      oldu: n('oldu', 'a1b', 'user', { content_type: 'text', parts: ['edited away'] }),
+      u2: n('u2', 'a1b', 'user', { content_type: 'text', parts: ['Thanks'] }),
+      a3: n('a3', 'u2', 'assistant', { content_type: 'text', parts: ['Welcome'] })
+    }
+  };
+  const msgs = P.sitedata._test.chatgptMessages(conv);
+  assert.deepEqual(JSON.parse(JSON.stringify(msgs.map(m => [m.role, m.text]))), [
+    ['user', '[Image: car.jpg]\nWhat is this?'],
+    ['assistant', 'It is a car .\n\nMore detail.'],
+    ['user', 'Thanks'],
+    ['assistant', 'Welcome']
+  ]);
+  assert.equal(msgs[0].media[0].name, 'car.jpg');
+  assert.ok(msgs[0].time.startsWith('2025-12'));
+  assert.equal(msgs[0].timeApprox, false);
+});
+
+test('Exact-loading capture stays in use until the page shows a new message', async () => {
+  const page = loadPage('chatgpt-2026.html', 'https://chatgpt.com/c/abc');
+  const live = await scan(page);
+  const full = [{ role: 'user', text: 'older', parts: ['x'] }, ...live.messages.map(m => ({ ...m, text: m.text.replace(/\*\*/g, '') }))];
+  page.P.cache = { source: 'site', path: '/c/abc', messages: full, at: 'now', complete: true };
+  const r = await scan(page);
+  assert.equal(r.fromCache, true);
+  assert.equal(r.coverage, 'complete');
+  assert.equal(r.messages.length, live.messages.length + 1);
+  page.P.cache.messages = full.slice(0, -1);   // page now has a reply the capture lacks
+  const r2 = await scan(page);
+  assert.equal(r2.fromCache, false);
+});

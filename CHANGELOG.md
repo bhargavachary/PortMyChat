@@ -3,6 +3,9 @@
 ## 1.0.0 (2026-12-16)
 First public release.
 
+- Exact loading on ChatGPT: Load full chat reads the whole chat from ChatGPT's own data (your existing sign-in, same site, nothing stored), with exact timestamps and no scrolling; falls back to scrolling if it fails. Setting: Settings → Loading
+- ChatGPT keeps an invisible copy of the thread on the page; detection now ignores hidden copies, which also fixes Load full chat stopping early on ChatGPT
+- Load full chat finds the scrolling area even when the thread scrolls in a box that isn't a parent of the messages
 - Settings page for lasting defaults; the overlay keeps per-chat actions, in a Simple view with an Advanced toggle
 - Load speed: Fast / Normal / Thorough. Loading waits for the page to go quiet (DOM, network, visible spinners) and only trusts the beginning after several unchanged rounds
 - Honest coverage label on every capture and export: whole chat, partial, or only what's loaded on the page

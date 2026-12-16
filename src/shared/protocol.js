@@ -28,6 +28,7 @@ globalThis.PMC_PROTOCOL = Object.freeze({
     'src/content/meta.js',
     'src/content/extract.js',
     'src/content/loader.js',
+    'src/content/sitedata.js',
     'src/content/teach.js',
     'src/content/composer.js',
     'src/content/watch.js',

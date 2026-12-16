@@ -16,8 +16,36 @@ CASES = [  # host, fixture, expected messages, expected detection method
 LAZY = ('claude.ai', 'lazy.html', 300)  # lazy-loading + virtualised thread: Load full chat must get everything
 PORT = int(os.environ.get("PMC_E2E_PORT", "8453"))
 
+EXACT_ID = '0123456789abcdef-0123'
+EXACT_TOTAL = 6  # two older turns that are not on the page + the 4 the page shows
+
+def fake_conversation():
+    """Stand-in for ChatGPT's own chat data: a branch whose last message matches the fixture's last one."""
+    texts = [('user', 'An older question'), ('assistant', 'An older answer'), ('user', 'Line one about pricing'),
+             ('assistant', 'Use Postgres and uuid.'), ('user', 'Done with the service.'), ('assistant', 'Logged. Total *₹2,860*.')]
+    mapping, parent = {'root': {'id': 'root', 'parent': None, 'message': None}}, 'root'
+    for i, (role, text) in enumerate(texts):
+        nid = f'n{i}'
+        mapping[nid] = {'id': nid, 'parent': parent, 'message': {'id': nid, 'author': {'role': role}, 'create_time': 1765000000 + i * 60,
+                        'recipient': 'all', 'content': {'content_type': 'text', 'parts': [text]}, 'metadata': {}}}
+        parent = nid
+    return {'title': 'Vehicle Systems', 'current_node': parent, 'mapping': mapping}
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
+
+    def _json(self, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == '/api/auth/session': return self._json({'accessToken': 'test-token'})
+        if self.path == f'/backend-api/conversation/{EXACT_ID}':
+            if self.headers.get('Authorization') != 'Bearer test-token': self.send_response(401); self.end_headers(); return
+            return self._json(fake_conversation())
+        if self.path == f'/c/{EXACT_ID}': self.path = '/chatgpt-2026.html'
+        return super().do_GET()
 
 def serve(directory, port):
     """HTTPS with a throwaway self-signed cert; Chrome maps the real chat hostnames here."""
@@ -132,6 +160,26 @@ async def main():
         cov = await frame.eval_on_selector('#coverage', 'e => e.className')
         ok = after == str(total) and 'complete' in cov and 'visible' in cov_before
         print(('PASS' if ok else 'FAIL'), host, fixture, f'| before: {before} ({cov_before}) | after Load full chat: {after} ({cov})')
+        failures += not ok
+        # Exact loading on ChatGPT: reads the whole chat from the site's data, no scrolling
+        page = await ctx.new_page()
+        await page.goto(f'https://chatgpt.com/c/{EXACT_ID}')
+        await sw.evaluate("""async () => { const { MSG, CONTENT_FILES } = globalThis.PMC_PROTOCOL;
+            const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [...CONTENT_FILES] });
+            await chrome.tabs.sendMessage(tab.id, { type: MSG.TOGGLE, tabId: tab.id }); }""")
+        await page.wait_for_timeout(1500)
+        frame = next(f for f in page.frames if 'panel.html' in f.url)
+        before = await frame.eval_on_selector('#count', 'e => e.textContent')
+        await frame.click('#loadAll')
+        for _ in range(100):
+            if await frame.eval_on_selector('#loadAll span', 'e => e.textContent') == 'Load full chat': break
+            await page.wait_for_timeout(100)
+        await page.wait_for_timeout(800)
+        after = await frame.eval_on_selector('#count', 'e => e.textContent')
+        cov = await frame.eval_on_selector('#coverage', 'e => e.className')
+        ok = before == '4' and after == str(EXACT_TOTAL) and 'complete' in cov
+        print(('PASS' if ok else 'FAIL'), 'chatgpt.com exact loading', f'| before: {before} | after: {after} ({cov})')
         failures += not ok
         await ctx.close()
     srv.shutdown()

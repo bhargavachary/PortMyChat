@@ -50,11 +50,23 @@
   ];
 
   /** Clean a raw result: connected, non-empty, unique, outermost, in page order, every item with a role. */
+  /**
+   * Sites can keep invisible duplicates of the thread (ChatGPT renders a
+   * measurement copy inside a visibility:hidden wrapper). Counting those
+   * doubles messages and points the loader at a box that never scrolls.
+   * visibility is inherited, so one computed-style read covers ancestors.
+   */
+  function isHiddenCopy(el) {
+    if (el.closest('[hidden],[aria-hidden="true"],[inert]')) return true;
+    try { return getComputedStyle(el).visibility === 'hidden'; } catch { return false; }
+  }
+
   function normalize(raw) {
     const seen = new Map();
     for (const i of raw) {
       if (!i || !i.el || !i.el.isConnected || seen.has(i.el)) continue;
       if (!(i.el.textContent || '').trim() && !i.el.querySelector('img')) continue;
+      if (isHiddenCopy(i.el)) continue;
       seen.set(i.el, i);
     }
     const keep = new Set(topLevel([...seen.keys()]));

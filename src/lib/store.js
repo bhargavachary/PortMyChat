@@ -33,6 +33,7 @@ export const DEFAULT_PREFS = Object.freeze({
   lastUnit: 'turns',              // turns | messages
   loadSpeed: 'normal',            // fast | normal | thorough
   expandShowMore: true,
+  siteData: true,                 // read the whole chat from the site's own data where supported
   checkpointSeconds: 90,
   checkpointMessages: 500,
   zipMedia: true,

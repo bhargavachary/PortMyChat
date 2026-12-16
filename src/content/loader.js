@@ -26,12 +26,25 @@
   const EXPAND_RE = /^(show more|read more|see more|show full message|expand)$/i;
   const BUSY_SEL = '[aria-busy="true"],[role="progressbar"]';
 
+  const canScroll = p => {
+    const oy = getComputedStyle(p).overflowY;
+    return (oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight + 20;
+  };
+
+  /**
+   * The box that scrolls the thread: the nearest scrollable ancestor of a
+   * message; else the page if it scrolls; else the tallest scrollable box
+   * that contains messages (layouts where the thread scrolls in a sibling).
+   */
   function scrollerFor(el) {
-    for (let p = el && el.parentElement; p; p = p.parentElement) {
-      const oy = getComputedStyle(p).overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 20) return p;
+    for (let p = el && el.parentElement; p; p = p.parentElement) if (canScroll(p)) return p;
+    const page = document.scrollingElement || document.documentElement;
+    if (page.scrollHeight > innerHeight + 20) return page;
+    let best = null;
+    for (const p of document.querySelectorAll('main *, [role="main"] *, body > div *')) {
+      if (p.childElementCount && canScroll(p) && (!best || p.scrollHeight > best.scrollHeight)) best = p;
     }
-    return document.scrollingElement || document.documentElement;
+    return best || page;
   }
 
   const isShown = el => !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -169,7 +182,7 @@
     const complete = topReached && !stoppedAtCheckpoint && !P.abort;
     const last = parts[parts.length - 1];
     P.cache = {
-      path: location.pathname, messages, at: new Date().toISOString(), complete, topReached,
+      source: 'scroll', path: location.pathname, messages, at: new Date().toISOString(), complete, topReached,
       partKeys: new Set(parts.map(m => m.key)),          // every message part the capture saw
       lastPart: last ? { key: last.key, len: last.text.length } : null
     };

@@ -210,8 +210,8 @@ async function loadFullChat() {
   view.progress(true);
   try {
     const r = await send(state.tabId, { type: MSG.LOAD, strategy: state.strategy, opts: { thinking: state.prefs.thinking },
-      expand: state.prefs.expandShowMore, limits: loadLimits(state.prefs) });
-    const how = r?.stoppedAtCheckpoint ? 'Stopped at the checkpoint' : r?.aborted ? 'Stopped' : r?.complete ? 'Whole chat captured' : 'Captured, but the beginning wasn’t confirmed';
+      expand: state.prefs.expandShowMore, siteData: state.prefs.siteData, limits: loadLimits(state.prefs) });
+    const how = r?.method === 'site' ? 'Whole chat read exactly' : r?.stoppedAtCheckpoint ? 'Stopped at the checkpoint' : r?.aborted ? 'Stopped' : r?.complete ? 'Whole chat captured' : 'Captured, but the beginning wasn’t confirmed';
     view.snack(r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Could not load the full chat'), 4500);
   } catch (e) {
     view.snack('Loading stopped: ' + e.message);
