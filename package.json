@@ -1,6 +1,6 @@
 {
   "name": "portmychat",
-  "version": "1.1.0-alpha.1",
+  "version": "1.1.0-alpha.2",
   "private": true,
   "description": "Chrome extension: move AI chats between ChatGPT, Claude and Gemini.",
   "license": "MIT",

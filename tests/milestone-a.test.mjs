@@ -154,13 +154,13 @@ test('Redaction, SHA-256, and pmc.v1 JSON consistency across outputs', () => {
   assert.equal(redactText('safe v1.2.3 on 2026-12-17').totalCount, 0);
 
   for (const format of ['pack', 'md', 'txt', 'json', 'pdf']) {
-    const out = build(chat, [0, 1], { format, content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.1' });
+    const out = build(chat, [0, 1], { format, content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.2' });
     assert.equal(out.includes('SYNTHETIC000000000000'), false, `${format} leaked API key`);
     assert.equal(out.includes('alex.synthetic@example.invalid'), false, `${format} leaked email`);
     assert.equal(out.includes('synthetic_bearer_token_000000'), false, `${format} leaked bearer`);
   }
 
-  const jsonBundle = JSON.parse(build(chat, [0, 1], { format: 'json', content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.1' }));
+  const jsonBundle = JSON.parse(build(chat, [0, 1], { format: 'json', content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.2' }));
   assert.deepEqual(validatePmcV1Bundle(jsonBundle), { valid: true, errors: [] });
   assert.equal(sha256Hex('portmychat'), crypto.createHash('sha256').update('portmychat').digest('hex'));
 });
@@ -174,4 +174,77 @@ test('Composer insertion preserves existing draft text in contenteditable withou
   const text = page.window.document.getElementById('prompt-textarea').textContent;
   assert.match(text, /Existing draft:/);
   assert.match(text, /Appended context pack/);
+});
+
+test('ChatGPT distinct per-message search-unit-key values verify cleanly without false ambiguity or gap warnings', async () => {
+  const page = mountHtml(`<!doctype html><html><head><title>Live Per-Message Keys | ChatGPT</title></head><body><main>
+    <div data-chatgpt-search-unit-key="msg-u1-99aa"><div data-user-message-bubble="true">Prompt 1</div></div>
+    <div data-chatgpt-search-unit-key="msg-a1-88bb"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Reply 1</div></div></div>
+    <div data-chatgpt-search-unit-key="msg-u2-77cc"><div data-user-message-bubble="true">Prompt 2</div></div>
+    <div data-chatgpt-search-unit-key="msg-a2-66dd"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Reply 2</div></div></div>
+  </main></body></html>`, 'https://chatgpt.com/c/live-per-msg-01');
+
+  const r = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(r.ok, true);
+  assert.equal(r.identityStatus, 'verified');
+  assert.equal(r.warnings.length, 0);
+  assert.deepEqual(r.messages.map(m => m.text), ['Prompt 1', 'Reply 1', 'Prompt 2', 'Reply 2']);
+});
+
+test('ChatGPT A -> B -> A sidebar switch round-trip with distinct per-message unit keys', async () => {
+  const page = mountHtml(`<!doctype html><html><head><title>Chat Alpha | ChatGPT</title></head><body><main>
+    <div id="thread-a">
+      <div data-chatgpt-search-unit-key="alpha-u1-101"><div data-user-message-bubble="true">ALPHA-ONLY-731</div></div>
+      <div data-chatgpt-search-unit-key="alpha-a1-102"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Alpha reply</div></div></div>
+    </div>
+  </main></body></html>`, 'https://chatgpt.com/c/aaaa1111');
+
+  const rA1 = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(rA1.identityStatus, 'verified');
+  assert.ok(rA1.messages[0].text.includes('ALPHA-ONLY-731'));
+
+  // Switch A -> B before B mounts
+  page.window.history.pushState({}, '', '/c/bbbb2222');
+  page.window.document.title = 'Chat Beta | ChatGPT';
+  const rStaleB = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(rStaleB.identityStatus, 'stale');
+
+  // Mount B and hide A
+  const doc = page.window.document;
+  doc.getElementById('thread-a').setAttribute('style', 'visibility:hidden');
+  const bDiv = doc.createElement('div');
+  bDiv.id = 'thread-b';
+  bDiv.innerHTML = `
+    <div data-chatgpt-search-unit-key="beta-u1-201"><div data-user-message-bubble="true">BETA-ONLY-842</div></div>
+    <div data-chatgpt-search-unit-key="beta-a1-202"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Beta reply</div></div></div>
+  `;
+  doc.querySelector('main').appendChild(bDiv);
+  const rB = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(rB.identityStatus, 'verified');
+  assert.equal(rB.title, 'Chat Beta');
+  assert.ok(rB.messages[0].text.includes('BETA-ONLY-842'));
+
+  // Switch B -> A before A restores
+  page.window.history.pushState({}, '', '/c/aaaa1111');
+  page.window.document.title = 'Chat Alpha | ChatGPT';
+  const rStaleA = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(rStaleA.identityStatus, 'stale');
+
+  // Hide B and restore A
+  bDiv.setAttribute('style', 'visibility:hidden');
+  doc.getElementById('thread-a').removeAttribute('style');
+  const rA2 = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(rA2.identityStatus, 'verified');
+  assert.equal(rA2.title, 'Chat Alpha');
+  assert.ok(rA2.messages[0].text.includes('ALPHA-ONLY-731'));
+});
+
+test('Ambiguous gate still fires when explicit data-conversation-id or multiple visible mains conflict', async () => {
+  const page = mountHtml(`<!doctype html><html><head><title>Ambiguous | ChatGPT</title></head><body>
+    <main data-conversation-id="conv-one"><div data-user-message-bubble="true">One</div></main>
+    <main data-conversation-id="conv-two"><div data-chatgpt-assistant-response="true">Two</div></main>
+  </body></html>`, 'https://chatgpt.com/c/conv-one');
+
+  const r = await page.send({ type: 'pmc:scan', strategy: 'auto' });
+  assert.equal(r.identityStatus, 'ambiguous');
 });

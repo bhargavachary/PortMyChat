@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.0-alpha.2 (2026-12-17) — Milestone A Hotfix
+- Fixed false-positive "multiple conversation IDs" warning on live ChatGPT caused by treating per-message `data-chatgpt-search-unit-key` attributes as shared conversation IDs.
+- Retained genuine ambiguity detection (`[data-conversation-id]` mismatches and multi-`<main>` containers) and stale-DOM detection across **A → B → A** sidebar switches.
 ## 1.1.0-alpha.1 (2026-12-17) — Milestone A
 - Removed Exact Loading (`sitedata.js` and ChatGPT session/backend API reads); capture uses visible-page DOM only.
 - Added conversation-identity gate and rapid sidebar-switch stale-capture protection (blocking Copy/Export/Stash/Insert until verified).

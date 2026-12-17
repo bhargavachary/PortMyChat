@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(import.meta.dirname, "..");
-const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/milestone-a-20261217-portmychat";
+const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/milestone-a2-20261217-portmychat";
 const chromiumPath = path.join(
   os.homedir(),
   "Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
@@ -118,8 +118,8 @@ async function main() {
     const routes = new Map([
       [CHAT_A_URL, `<!doctype html><html><head><title>Chat Alpha | ChatGPT</title></head><body><main>
         <div id="thread-a">
-          <div data-chatgpt-search-unit-key="11111111aaaa:0:user"><div data-user-message-bubble="true">Alpha secret sk-proj-SYNTHETIC000000000000000000000000</div></div>
-          <div data-chatgpt-search-unit-key="11111111aaaa:1:assistant"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Alpha reply only.</div></div></div>
+          <div data-chatgpt-search-unit-key="msg-alpha-u1-901"><div data-user-message-bubble="true">ALPHA-ONLY-731 sk-proj-SYNTHETIC000000000000000000000000</div></div>
+          <div data-chatgpt-search-unit-key="msg-alpha-a1-902"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Alpha reply only.</div></div></div>
         </div>
       </main></body></html>`],
       [CLAUDE_URL, `<!doctype html><html><head><title>Claude Draft Test - Claude</title></head><body>
@@ -203,10 +203,10 @@ async function main() {
       const b = document.createElement("div");
       b.id = "thread-b";
       b.innerHTML = `
-        <div data-chatgpt-search-unit-key="22222222bbbb:0:user">
-          <div data-user-message-bubble="true">Beta prompt from alex.synthetic@example.invalid</div>
+        <div data-chatgpt-search-unit-key="msg-beta-u1-903">
+          <div data-user-message-bubble="true">BETA-ONLY-842 prompt from alex.synthetic@example.invalid</div>
         </div>
-        <div data-chatgpt-search-unit-key="22222222bbbb:1:assistant">
+        <div data-chatgpt-search-unit-key="msg-beta-a1-904">
           <div data-chatgpt-assistant-response="true">
             <div data-final-response="true">
               <p>Beta Python snippet:</p>
@@ -270,6 +270,22 @@ async function main() {
     await cgFrame.locator("#format [data-v='md']").click();
     fs.writeFileSync(path.join(evidenceDir, "chatgpt-beta.md"), await cgFrame.locator("#preview").inputValue());
     await cgPage.screenshot({ path: path.join(evidenceDir, "03-chatgpt-beta-verified.png") });
+
+    // Switch B -> A without reload: stale while B still visible, then verified on A
+    await cgPage.evaluate(() => {
+      history.pushState({}, "", "/c/11111111aaaa");
+      document.title = "Chat Alpha | ChatGPT";
+    });
+    await cgFrame.waitForSelector("#identityBanner:not([hidden])", { timeout: 5000 });
+    await cgPage.evaluate(() => {
+      document.getElementById("thread-b").style.visibility = "hidden";
+      document.getElementById("thread-a").style.visibility = "";
+    });
+    await cgFrame.locator("#rescanInline").click();
+    await cgFrame.waitForSelector("#identityBanner", { state: "hidden", timeout: 5000 });
+    const alphaBackPreview = await openPreviewText(cgFrame);
+    assert.ok(alphaBackPreview.includes("ALPHA-ONLY-731"), "A->B->A must restore Chat Alpha");
+    assert.equal(alphaBackPreview.includes("BETA-ONLY-842"), false, "A->B->A must not retain Chat Beta");
     await cgPage.close();
 
     // 3. Claude live-markup + Advanced filters + Composer draft-preserving Insert

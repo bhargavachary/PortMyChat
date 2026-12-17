@@ -5,47 +5,63 @@
   const { VERSION, MSG } = globalThis.PMC_PROTOCOL;
   const { alive, parseConversationId } = P.core;
 
-  function collectUnitPrefixes(items) {
-    const prefixes = new Set();
+  function collectIdentitySignals(items) {
+    const explicitConvIds = new Set();
+    const mainRoots = new Set();
+    const unitKeys = new Set();
     const indices = [];
     for (const { el } of items) {
+      const convHost = el.matches('[data-conversation-id]') ? el : el.closest('[data-conversation-id]');
+      const cid = convHost?.getAttribute('data-conversation-id');
+      if (cid) explicitConvIds.add(cid);
+
+      const mainHost = el.closest('main');
+      if (mainHost) mainRoots.add(mainHost);
+
       const uEl = el.matches('[data-chatgpt-search-unit-key]') ? el : el.closest('[data-chatgpt-search-unit-key]');
       const uk = uEl?.getAttribute('data-chatgpt-search-unit-key') || '';
       if (uk) {
-        const parts = uk.split(':');
-        if (parts[0]) prefixes.add(parts[0]);
-        if (parts[1] && /^\d+$/.test(parts[1])) indices.push(Number(parts[1]));
+        unitKeys.add(uk);
+        const idxMatch = uk.match(/:(\d+):(?:user|assistant|model)$/i);
+        if (idxMatch) {
+          const n = Number(idxMatch[1]);
+          if (n < 10000) indices.push(n);
+        }
       }
+
       const turnEl = el.matches('[data-testid^="conversation-turn-"]') ? el : el.closest('[data-testid^="conversation-turn-"]');
       const tid = turnEl?.getAttribute('data-testid') || '';
       const m = tid.match(/conversation-turn-(\d+)/);
       if (m) indices.push(Number(m[1]));
     }
-    return { prefixes, indices };
+    return { explicitConvIds, mainRoots, unitKeys, indices };
   }
 
   function evaluateIdentity(site, path, conversationId, messages, items) {
-    const { prefixes, indices } = collectUnitPrefixes(items);
+    const { explicitConvIds, mainRoots, unitKeys, indices } = collectIdentitySignals(items);
     let identityStatus = 'verified';
     let identityReason = '';
 
     if (messages.length > 0) {
-      if (prefixes.size > 1) {
+      if (explicitConvIds.size > 1) {
         identityStatus = 'ambiguous';
         identityReason = 'Visible messages belong to multiple conversation IDs. Wait for the page to settle and click Rescan.';
-      } else if (conversationId && prefixes.size === 1) {
-        const only = [...prefixes][0];
-        if (only.length >= 8 && only !== conversationId) {
-          identityStatus = 'ambiguous';
-          identityReason = 'Visible messages do not match the active conversation URL. Wait for the new chat to load and click Rescan.';
-        }
+      } else if (conversationId && explicitConvIds.size === 1 && [...explicitConvIds][0] !== conversationId) {
+        identityStatus = 'ambiguous';
+        identityReason = 'Visible messages do not match the active conversation URL. Wait for the new chat to load and click Rescan.';
+      } else if (mainRoots.size > 1) {
+        identityStatus = 'ambiguous';
+        identityReason = 'Visible messages span multiple conversation containers. Wait for the page to settle and click Rescan.';
       }
 
       if (identityStatus === 'verified' && P.lastIdentity && P.lastIdentity.path !== path) {
         const keysSig = messages.map(m => m.key).join('|');
-        const sameFirst = messages[0]?.key && messages[0].key === P.lastIdentity.firstKey;
-        const samePrefix = prefixes.size === 1 && P.lastIdentity.unitPrefix && [...prefixes][0] === P.lastIdentity.unitPrefix;
-        if (samePrefix || (sameFirst && keysSig === P.lastIdentity.keysSig)) {
+        const sameFirst = Boolean(messages[0]?.key && messages[0].key === P.lastIdentity.firstKey);
+        const allPrevUnitKeys =
+          unitKeys.size > 0 &&
+          P.lastIdentity.unitKeys?.size > 0 &&
+          [...unitKeys].every(k => P.lastIdentity.unitKeys.has(k));
+        if (allPrevUnitKeys || keysSig === P.lastIdentity.keysSig || sameFirst) {
           identityStatus = 'stale';
           identityReason = 'Switched to a new conversation URL, but the previous chat is still visible. Wait for the new chat to finish rendering and click Rescan.';
         }
@@ -56,7 +72,7 @@
       P.lastIdentity = {
         path,
         conversationId,
-        unitPrefix: prefixes.size === 1 ? [...prefixes][0] : null,
+        unitKeys,
         firstKey: messages[0]?.key || null,
         keysSig: messages.map(m => m.key).join('|'),
         title: P.extract.title(messages)
