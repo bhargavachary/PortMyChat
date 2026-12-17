@@ -209,8 +209,15 @@ async function main() {
     assert.equal(await cgFrame.locator("#copy").isDisabled(), false, "Copy re-enabled after verified switch");
 
     // Verify preview & copy are redacted, contain Chat Beta (not Alpha), and Copy does NOT auto-stash
-    await cgFrame.locator("#advToggle").click();
+    if (await cgFrame.evaluate(() => document.body.classList.contains("simple"))) {
+      await cgFrame.locator("#advToggle").click();
+    }
     await cgFrame.locator("#previewBox summary").click();
+    await cgFrame.waitForFunction(() => {
+      const box = document.querySelector("#previewBox");
+      const pv = document.querySelector("#preview");
+      return box?.open && pv?.value && pv.value.length > 0;
+    }, null, { timeout: 5000 });
     const previewVal = await cgFrame.locator("#preview").inputValue();
     assert.ok(previewVal.includes("Chat Beta"), "Preview must carry Chat Beta title");
     assert.equal(previewVal.includes("Alpha reply"), false, "Preview must not contain stale Chat Alpha");
