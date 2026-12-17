@@ -50,17 +50,20 @@ function isBlocked() {
   return !state.chat || state.chatStale || state.chat.identityStatus !== 'verified';
 }
 
-const outputOptions = (chat, redaction, extra) => ({
-  format: state.prefs.format,
-  content: state.filter.content,
-  withTime: state.prefs.withTime,
-  handoff: state.prefs.handoff,
-  handoffText: handoffFor(state.prefs, chat),
-  redaction,
-  version: VERSION,
-  scope: describe(state.filter, state.selected, chat.messages.length) + COVERAGE_NOTE[chat.coverage || 'visible'],
-  ...extra
-});
+const outputOptions = (chat, redaction, extra = {}) => {
+  const { selected = state.selected, filter = state.filter, prefs = state.prefs, ...rest } = extra;
+  return {
+    format: prefs.format,
+    content: filter.content,
+    withTime: prefs.withTime,
+    handoff: prefs.handoff,
+    handoffText: handoffFor(prefs, chat),
+    redaction,
+    version: VERSION,
+    scope: describe(filter, selected, chat.messages.length) + COVERAGE_NOTE[chat.coverage || 'visible'],
+    ...rest
+  };
+};
 
 const exportText = (extra) => {
   const { chat, redaction } = effectiveBundle();
@@ -264,40 +267,44 @@ function wantsMedia() {
 
 async function downloadExport() {
   if (isBlocked()) { await verifyLiveIdentityBeforeAction(); return; }
-  const selected = [...state.selected];
-  const rawAll = wantsMedia() ? collectMedia(state.chat.messages, selected) : [];
-  const rawItems = state.prefs.format === 'pdf' ? rawAll.filter(x => x.type === 'image') : rawAll;
-  if (rawItems.length) await requestMediaAccess(foreignOrigins(rawItems, state.chat.url));
+  const preAll = wantsMedia() ? collectMedia(state.chat.messages, state.selected) : [];
+  const preItems = state.prefs.format === 'pdf' ? preAll.filter(x => x.type === 'image') : preAll;
+  if (preItems.length) await requestMediaAccess(foreignOrigins(preItems, state.chat.url));
   if (!(await verifyLiveIdentityBeforeAction())) return;
   const { chat: c, redaction } = effectiveBundle();
+  const selected = [...state.selected];
+  const filter = { ...state.filter };
+  const prefs = { ...state.prefs };
+  const opts = outputOptions(c, redaction, { selected, filter, prefs });
+  const postAll = wantsMedia() ? collectMedia(state.chat.messages, selected) : [];
+  const rawItems = prefs.format === 'pdf' ? postAll.filter(x => x.type === 'image') : postAll;
   const items = rawItems.map(x => (redaction.applied ? { ...x, name: redactText(x.name || '', { stripUrls: true }).text } : x));
 
-  if (state.prefs.format === 'pdf') return printPdf(items, c, selected, redaction);
+  if (prefs.format === 'pdf') return printPdf(items, c, selected, redaction, opts, prefs);
 
-  const { ext, mime } = FORMATS[state.prefs.format];
-  const base = baseName(c);
+  const { ext, mime } = FORMATS[prefs.format];
+  const base = exportName(prefs.fileName, { title: c.title, site: c.site });
   if (!items.length) {
-    await saveText(build(c, selected, outputOptions(c, redaction)), `PortMyChat/${base}.${ext}`, mime);
+    await saveText(build(c, selected, opts), `PortMyChat/${base}.${ext}`, mime);
     view.snack(`Saved to Downloads/PortMyChat/${base}.${ext}`);
     return;
   }
   const gathered = await gatherMedia(state.tabId, items, (k, n) => view.progress(true, Math.round((100 * k) / Math.max(1, n))));
   view.progress(false);
-  const chatFile = { name: `chat.${ext}`, text: build(c, selected, outputOptions(c, redaction, { mediaMap: gathered.map })), mime };
+  const chatFile = { name: `chat.${ext}`, text: build(c, selected, { ...opts, mediaMap: gathered.map }), mime };
   const info = {
     source: c.site, title: c.title, exported: new Date().toISOString(), version: VERSION,
-    scope: outputOptions(c, redaction, { selected }).scope, coverage: c.coverage, format: state.prefs.format,
+    scope: opts.scope, coverage: c.coverage, format: prefs.format,
     messages: selected.length, redactionApplied: redaction.applied, sourceUrlIncluded: false
   };
-  if (state.prefs.zipMedia) await saveZip(base, chatFile, gathered, info);
+  if (prefs.zipMedia) await saveZip(base, chatFile, gathered, info);
   else await saveLoose(base, chatFile, gathered);
-  const where = state.prefs.zipMedia ? `Downloads/PortMyChat/${base}.zip` : `Downloads/PortMyChat/${base}/`;
+  const where = prefs.zipMedia ? `Downloads/PortMyChat/${base}.zip` : `Downloads/PortMyChat/${base}/`;
   view.snack(`Saved the chat and ${gathered.files.length} file${gathered.files.length === 1 ? '' : 's'} to ${where}` +
     (gathered.failed.length ? ` (${gathered.failed.length} couldn’t be fetched; listed in info.json)` : ''), 5000);
 }
 
-async function printPdf(items, c, selected = [...state.selected], redaction = effectiveBundle().redaction) {
-  if (!(await verifyLiveIdentityBeforeAction())) return;
+async function printPdf(items, c, selected = [...state.selected], redaction = effectiveBundle().redaction, opts = outputOptions(c, redaction, { selected }), prefs = { ...state.prefs }) {
   view.progress(true);
   const gathered = items.length ? await gatherMedia(state.tabId, items.filter(x => x.type === 'image')) : { files: [] };
   const rawImages = await mediaAsDataUrls(gathered);
@@ -312,12 +319,12 @@ async function printPdf(items, c, selected = [...state.selected], redaction = ef
   }
   const job = {
     title: c.title, site: c.site, url: '', exported: new Date().toLocaleString(),
-    scope: outputOptions(c, redaction, { selected }).scope, coverage: c.coverage || 'visible', images,
+    scope: opts.scope, coverage: c.coverage || 'visible', images,
     messages: selected.map(i => {
       const m = c.messages[i];
       return {
         n: i + 1, role: m.role, who: who(m.role),
-        when: state.prefs.withTime && m.time ? fmtTime(m.time, m.timeApprox) : '',
+        when: prefs.withTime && m.time ? fmtTime(m.time, m.timeApprox) : '',
         text: m.text, media: m.media
       };
     })
