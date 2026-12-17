@@ -7,14 +7,11 @@
   <link rel="stylesheet" href="panel.css">
 </head>
 <body class="simple">
-  <header class="appbar">
-    <img src="../../icons/48.png" class="logo" alt="">
-    <h1 class="appbar-title">PortMyChat</h1>
-    <span id="siteChip" class="assist-chip" hidden><span class="dot"></span><span id="siteName"></span></span>
-    <button id="advToggle" class="icon-btn" aria-pressed="false" title="Show advanced options" aria-label="Show advanced options">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
-    </button>
-    <button id="settings" class="icon-btn" title="Settings" aria-label="Settings">
+  <div class="topbar">
+    <header class="appbar">
+      <img src="../../icons/48.png" class="logo" alt="">
+      <h1 class="appbar-title">PortMyChat</h1>
+      <button id="settings" class="icon-btn" title="Settings" aria-label="Settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
     </button>
     <button id="rescan" class="icon-btn" title="Rescan this chat" aria-label="Rescan this chat">
@@ -26,8 +23,16 @@
     <button id="close" class="icon-btn" title="Close (Esc)" aria-label="Close">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
     </button>
-  </header>
-  <div class="progress" id="progress" hidden><div class="bar"></div></div>
+    </header>
+    <div class="modebar">
+      <span id="siteChip" class="assist-chip" hidden><span class="dot"></span><span id="siteName"></span></span>
+      <label class="adv-check" for="advToggle" title="Show or hide advanced capture, selection, and format controls">
+        <input type="checkbox" id="advToggle">
+        <span>Advanced options</span>
+      </label>
+    </div>
+    <div class="progress" id="progress" hidden><div class="bar"></div></div>
+  </div>
 
   <section id="empty" class="empty" hidden>
     <div class="empty-art"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg></div>
@@ -163,7 +168,7 @@
         <button class="filter-chip adv" data-v="txt">Plain text</button>
         <button class="filter-chip adv" data-v="json">JSON</button>
       </div>
-      <label class="switch-row" style="margin-top:8px">
+      <label class="switch-row">
         <span>Redact secrets &amp; PII <span class="supporting" id="redactBadge"></span></span>
         <input type="checkbox" id="optRedact" class="switch" checked>
       </label>

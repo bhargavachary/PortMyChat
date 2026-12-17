@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.0-alpha.3 (2026-12-17) — Overlay UX & Layout Polish
+- Replaced the ambiguous 3-line sliders icon button in the header with an explicit, labeled `Advanced options` checkbox (`#advToggle`) inside a clean top mode bar.
+- Increased the floating overlay width and blocked-page fallback popup window by ~14.3% (`420px` → `480px`) and refined card/actionbar/footer spacing to reduce congestion.
 ## 1.1.0-alpha.2 (2026-12-17) — Milestone A Hotfix
 - Fixed false-positive "multiple conversation IDs" warning on live ChatGPT caused by treating per-message `data-chatgpt-search-unit-key` attributes as shared conversation IDs.
 - Retained genuine ambiguity detection (`[data-conversation-id]` mismatches and multi-`<main>` containers) and stale-DOM detection across **A → B → A** sidebar switches.

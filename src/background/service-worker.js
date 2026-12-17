@@ -19,6 +19,6 @@ chrome.action.onClicked.addListener(async tab => {
   } catch {
     // Chrome does not let extensions run on New Tab, chrome:// pages, the Web Store or the PDF viewer.
     // Say so visibly (and keep the stash usable) instead of failing silently.
-    chrome.windows.create({ url: chrome.runtime.getURL(`${PANEL_PATH}?blocked=1`), type: 'popup', width: 420, height: 640 }).catch(() => {});
+    chrome.windows.create({ url: chrome.runtime.getURL(`${PANEL_PATH}?blocked=1`), type: 'popup', width: 480, height: 680 }).catch(() => {});
   }
 });

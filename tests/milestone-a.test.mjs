@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { loadHtml } from './helpers.mjs';
 import { redactChat, redactText } from '../src/lib/redact.js';
 import { build, validatePmcV1Bundle } from '../src/lib/format.js';
@@ -154,13 +156,13 @@ test('Redaction, SHA-256, and pmc.v1 JSON consistency across outputs', () => {
   assert.equal(redactText('safe v1.2.3 on 2026-12-17').totalCount, 0);
 
   for (const format of ['pack', 'md', 'txt', 'json', 'pdf']) {
-    const out = build(chat, [0, 1], { format, content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.2' });
+    const out = build(chat, [0, 1], { format, content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.3' });
     assert.equal(out.includes('SYNTHETIC000000000000'), false, `${format} leaked API key`);
     assert.equal(out.includes('alex.synthetic@example.invalid'), false, `${format} leaked email`);
     assert.equal(out.includes('synthetic_bearer_token_000000'), false, `${format} leaked bearer`);
   }
 
-  const jsonBundle = JSON.parse(build(chat, [0, 1], { format: 'json', content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.2' }));
+  const jsonBundle = JSON.parse(build(chat, [0, 1], { format: 'json', content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.3' }));
   assert.deepEqual(validatePmcV1Bundle(jsonBundle), { valid: true, errors: [] });
   assert.equal(sha256Hex('portmychat'), crypto.createHash('sha256').update('portmychat').digest('hex'));
 });
@@ -247,4 +249,21 @@ test('Ambiguous gate still fires when explicit data-conversation-id or multiple 
 
   const r = await page.send({ type: 'pmc:scan', strategy: 'auto' });
   assert.equal(r.identityStatus, 'ambiguous');
+});
+
+test('UX polish: Advanced options checkbox replaces sliders icon and overlay widens to 480px', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const panelHtml = fs.readFileSync(path.join(root, 'src/panel/panel.html'), 'utf8');
+  const overlayJs = fs.readFileSync(path.join(root, 'src/content/overlay.js'), 'utf8');
+  const swJs = fs.readFileSync(path.join(root, 'src/background/service-worker.js'), 'utf8');
+  const optionsHtml = fs.readFileSync(path.join(root, 'src/options/options.html'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(root, 'src/panel/main.js'), 'utf8');
+
+  assert.match(panelHtml, /<input[^>]+type="checkbox"[^>]+id="advToggle"/);
+  assert.match(panelHtml, /<span>Advanced options<\/span>/);
+  assert.equal(/<button[^>]+id="advToggle"/.test(panelHtml), false);
+  assert.equal(overlayJs.includes('min(480px, calc(100vw - 24px))'), true);
+  assert.equal(swJs.includes('width: 480, height: 680'), true);
+  assert.equal(/sliders icon/i.test(optionsHtml), false);
+  assert.equal(/sliders icon/i.test(mainJs), false);
 });

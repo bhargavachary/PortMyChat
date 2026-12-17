@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(import.meta.dirname, "..");
-const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/milestone-a2-20261217-portmychat";
+const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/milestone-a3-20261217-portmychat";
 const chromiumPath = path.join(
   os.homedir(),
   "Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
@@ -176,6 +176,24 @@ async function main() {
     const { frame: cgFrame } = await openOverlayOnPage(sw, cgPage);
     await cgFrame.waitForSelector("#cardDetect:not([hidden])");
     assert.equal(await cgFrame.locator("#count").innerText(), "2");
+
+    // Verify ~15% wider overlay (480px) and explicit Advanced options checkbox toggle
+    const panelWidth = await cgFrame.evaluate(() => window.innerWidth);
+    assert.ok(panelWidth >= 470 && panelWidth <= 490, "Expected 480px overlay width, got " + panelWidth);
+    assert.equal(await cgFrame.locator("#advToggle").getAttribute("type"), "checkbox");
+    assert.equal(await cgFrame.locator("label.adv-check").innerText(), "Advanced options");
+    assert.equal(await cgFrame.locator("#advToggle").isChecked(), false);
+    assert.equal(await cgFrame.evaluate(() => document.body.classList.contains('simple')), true);
+    await cgPage.screenshot({ path: path.join(evidenceDir, "02a-chatgpt-simple.png") });
+
+    await cgFrame.locator("#advToggle").check();
+    assert.equal(await cgFrame.locator("#advToggle").isChecked(), true);
+    assert.equal(await cgFrame.evaluate(() => document.body.classList.contains('simple')), false);
+    assert.equal(await cgFrame.locator("#sender").isVisible(), true);
+    await cgPage.screenshot({ path: path.join(evidenceDir, "02b-chatgpt-advanced.png") });
+
+    await cgFrame.locator("#advToggle").uncheck();
+    assert.equal(await cgFrame.evaluate(() => document.body.classList.contains('simple')), true);
 
     // Capture clipboard via navigator.clipboard hook inside frame + observe downloads via Blob/chrome.downloads
     await cgFrame.evaluate(() => {

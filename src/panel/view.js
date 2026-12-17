@@ -92,11 +92,13 @@ export function updateList(selected) {
 }
 
 export function setMode(mode) {
-  document.body.classList.toggle('simple', mode !== 'advanced');
-  const b = $('#advToggle');
-  b.setAttribute('aria-pressed', String(mode === 'advanced'));
-  b.title = mode === 'advanced' ? 'Hide advanced options' : 'Show advanced options';
-  b.setAttribute('aria-label', b.title);
+  const adv = mode === 'advanced';
+  document.body.classList.toggle('simple', !adv);
+  const cb = $('#advToggle');
+  if (cb) {
+    cb.checked = adv;
+    cb.setAttribute('aria-checked', String(adv));
+  }
 }
 
 export function setFormatLabels(format) {

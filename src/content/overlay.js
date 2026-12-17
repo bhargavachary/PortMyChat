@@ -7,7 +7,7 @@
 
   const STYLE = `
     :host { all: initial; }
-    .wrap { position: fixed; top: 12px; bottom: 12px; width: min(420px, calc(100vw - 24px)); z-index: 2147483646;
+    .wrap { position: fixed; top: 12px; bottom: 12px; width: min(480px, calc(100vw - 24px)); z-index: 2147483646;
             border-radius: 16px; overflow: hidden; background: transparent;
             box-shadow: 0 12px 32px rgba(0,0,0,.28), 0 2px 8px rgba(0,0,0,.16);
             transform: translateX(16px); opacity: 0; transition: transform .22s cubic-bezier(.2,0,0,1), opacity .22s; }

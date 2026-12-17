@@ -157,7 +157,7 @@ async function scan({ quiet = false, live = false, retryCount = 0 } = {}) {
   view.renderWarnings(res.warnings || []);
 
   if (!res.messages.length) {
-    view.showDetectOnly('No chat found here', 'Open a conversation and wait for it to load, then press ⟳. On other AI sites, turn on advanced options (the sliders icon) and use “Teach it”. Your stash still works on any page.');
+    view.showDetectOnly('No chat found here', 'Open a conversation and wait for it to load, then press ⟳. On other AI sites, turn on advanced options (the “Advanced options” checkbox) and use “Teach it”. Your stash still works on any page.');
     return;
   }
 
@@ -387,7 +387,7 @@ function bind() {
   $('#close').addEventListener('click', () => toParent('close'));
   $('#dock')?.addEventListener('click', () => toParent('dock'));
   $('#settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
-  $('#advToggle').addEventListener('click', () => { state.prefs.mode = state.prefs.mode === 'advanced' ? 'simple' : 'advanced'; view.setMode(state.prefs.mode); persist(); });
+  $('#advToggle').addEventListener('change', e => { state.prefs.mode = e.target.checked ? 'advanced' : 'simple'; view.setMode(state.prefs.mode); persist(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !e.target.closest('input,textarea')) toParent('close'); });
 
   const onPageChange = debounceMax(() => { if (!state.loading) void scan({ live: true }); }, 900, 4000);
