@@ -33,12 +33,15 @@ export function collectMedia(messages, indexes) {
 
 /** Hosts other than the chat page that media must be fetched from. */
 export function foreignOrigins(items, pageUrl) {
-  const page = new URL(pageUrl).origin;
+  let page = '';
+  try { page = new URL(pageUrl).origin; } catch { page = ''; }
   const out = new Set();
   for (const x of items) {
     if (!/^https?:/.test(x.url)) continue;
-    const o = new URL(x.url).origin;
-    if (o !== page) out.add(o + '/*');
+    try {
+      const o = new URL(x.url).origin;
+      if (!page || o !== page) out.add(o + '/*');
+    } catch { /* ignore malformed URL */ }
   }
   return [...out];
 }
@@ -59,20 +62,44 @@ async function bytesFromDataUrl(dataUrl) {
 }
 
 /** Fetch one media item's bytes: from the extension when it has access, otherwise through the page. */
+async function readCappedBlob(r) {
+  const cl = Number(r.headers?.get?.('content-length') || 0);
+  if (cl > MAX_FETCH_BYTES) { const err = new Error('File larger than 50 MB'); err.code = 'SIZE_LIMIT'; throw err; }
+  if (r.body?.getReader) {
+    const reader = r.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_FETCH_BYTES) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        const err = new Error('File larger than 50 MB'); err.code = 'SIZE_LIMIT'; throw err;
+      }
+      chunks.push(value);
+    }
+    return new Blob(chunks, { type: r.headers?.get?.('content-type') || 'application/octet-stream' });
+  }
+  const b = await r.blob();
+  if (b.size > MAX_FETCH_BYTES) { const err = new Error('File larger than 50 MB'); err.code = 'SIZE_LIMIT'; throw err; }
+  return b;
+}
+
 export async function fetchMedia(tabId, item) {
   if (/^https?:/.test(item.url)) {
     try {
       if (await chrome.permissions.contains({ origins: [new URL(item.url).origin + '/*'] })) {
         const r = await fetch(item.url, { credentials: 'include' });
         if (r.ok) {
-          const cl = Number(r.headers.get('content-length') || 0);
-          if (cl > MAX_FETCH_BYTES) throw new Error('File larger than 50 MB');
-          const b = await r.blob();
-          if (b.size > MAX_FETCH_BYTES) throw new Error('File larger than 50 MB');
+          const b = await readCappedBlob(r);
           return { bytes: new Uint8Array(await b.arrayBuffer()), mime: b.type };
         }
       }
-    } catch { /* fall back to the page */ }
+    } catch (e) {
+      if (e?.code === 'SIZE_LIMIT') throw e;
+      /* fall back to the page */
+    }
   }
   const r = await send(tabId, { type: MSG.FETCH, url: item.url });
   if (!r?.ok) throw new Error(r?.error || 'Could not fetch media');

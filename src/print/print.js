@@ -7,7 +7,7 @@ const job = new URLSearchParams(location.search).get('job');
 const $ = s => document.querySelector(s);
 
 function render(data) {
-  const img = url => data.images?.[url] || url;
+  const img = url => (data.images?.[url] ? data.images[url] : (/^(data:image\/|blob:)/i.test(url) ? url : ''));
   const parts = [`<header class="cover"><h1>${esc(data.title)}</h1>
     <div class="meta">${esc(data.site)}${data.url ? ' · ' + esc(data.url) : ''}${data.coverage ? ' · Coverage: ' + esc(data.coverage) : ''}</div>
     <div class="meta">Exported ${esc(data.exported)} · ${esc(data.scope)}</div></header>`];

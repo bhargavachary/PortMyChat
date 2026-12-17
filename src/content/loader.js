@@ -1,41 +1,27 @@
-// "Load full chat": reach the true beginning of the thread, then walk down capturing every message.
-// Robust to lazy loading and virtualised lists:
-//  • waits for the page to go quiet (no DOM changes, no network, no spinners) instead of fixed delays;
-//  • only declares the beginning reached when the top stays unchanged across several quiet rounds;
-//  • captures only messages near the screen and never extracts one twice;
-//  • pauses at checkpoints on very long chats; reports honestly whether the beginning was reached.
+// Scroll through the whole chat on the visible page: reach the beginning, then walk down once and gather new messages.
 (() => {
   'use strict';
   const P = globalThis.__PMC__;
-  const { sleep, alive } = P.core;
   const { MSG } = globalThis.PMC_PROTOCOL;
+  const { sleep, alive } = P.core;
 
-  const DEFAULTS = Object.freeze({
-    olderMs: 180000,          // max time spent reaching the beginning
-    topRounds: 2,             // quiet rounds with an unchanged top before we trust it
-    quietMs: 600,             // "quiet" = no DOM change and no network for this long…
-    roundMaxMs: 6000,         // …but never wait longer than this per round
-    stepQuietMs: 120,
-    stepMaxMs: 1200,
-    maxSteps: 5000,
-    checkpointMs: 90000,      // ask the user every 90 seconds…
-    checkpointEvery: 500,     // …or every 500 newly captured messages, whichever comes first
-    decideTimeoutMs: 60000,   // no answer → stop and keep what we have
-    stepFraction: 0.8         // how far each step scrolls, as a share of the visible height
-  });
+  const DEFAULTS = {
+    olderMs: 60000, quietMs: 600, roundMaxMs: 6000, topRounds: 2,
+    stepQuietMs: 120, stepMaxMs: 1200, stepFraction: 0.8,
+    maxSteps: 1500, checkpointMs: 90000, checkpointEvery: 500, decideTimeoutMs: 60000
+  };
   const EXPAND_RE = /^(show more|read more|see more|show full message|expand)$/i;
   const BUSY_SEL = '[aria-busy="true"],[role="progressbar"]';
+  const STREAMING_SEL = 'button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="Stop response"],button[aria-label*="Stop streaming"],[data-is-streaming="true"],model-response[aria-busy="true"],.result-streaming';
+  const COLLAPSED_SEL = 'details:not([open]),[aria-expanded="false"][data-testid*="thought"],model-thoughts button[aria-expanded="false"],[data-testid*="artifact"],.artifact-block-cell,immersive-entry-chip,deep-research-confirmation-widget';
+
+  let activeLoadId = 0, activeNavCb = null, activeStopCb = null;
 
   const canScroll = p => {
     const oy = getComputedStyle(p).overflowY;
     return (oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight + 20;
   };
 
-  /**
-   * The box that scrolls the thread: the nearest scrollable ancestor of a
-   * message; else the page if it scrolls; else the tallest scrollable box
-   * that contains messages (layouts where the thread scrolls in a sibling).
-   */
   function scrollerFor(el) {
     for (let p = el && el.parentElement; p; p = p.parentElement) if (canScroll(p)) return p;
     const page = document.scrollingElement || document.documentElement;
@@ -48,28 +34,34 @@
   }
 
   const isShown = el => !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const hasLiveMatch = sel => [...document.querySelectorAll(sel)].some(el => !(P.detect?.isChrome?.(el)) && !(P.detect?.isHiddenCopy?.(el)));
 
-  /** Resolve once the page has been quiet (no DOM changes, no new network requests, no spinner) for quietMs, or after maxMs. */
-  function settle(root, quietMs, maxMs) {
+  function settle(root, quietMs, maxMs, signal) {
+    if (signal?.aborted) return Promise.resolve();
     return new Promise(resolve => {
       const t0 = performance.now();
-      let last = t0;
+      let last = t0, done = false;
       const bump = () => { last = performance.now(); };
       const mo = new MutationObserver(bump);
       mo.observe(root, { childList: true, subtree: true, characterData: true });
       let po = null;
       try { po = new PerformanceObserver(list => { if (list.getEntries().length) bump(); }); po.observe({ type: 'resource' }); } catch { po = null; }
-      const iv = setInterval(() => {
+      let iv = 0;
+      const finish = () => {
+        if (done) return; done = true;
+        clearInterval(iv); mo.disconnect(); po?.disconnect();
+        signal?.removeEventListener('abort', finish);
+        resolve();
+      };
+      signal?.addEventListener('abort', finish, { once: true });
+      iv = setInterval(() => {
         const now = performance.now();
-        const busy = [...root.querySelectorAll(BUSY_SEL)].some(isShown); // hidden spinners don't count
-        if ((!busy && now - last >= quietMs) || now - t0 >= maxMs) {
-          clearInterval(iv); mo.disconnect(); po?.disconnect(); resolve();
-        }
+        const busy = [...root.querySelectorAll(BUSY_SEL)].some(isShown);
+        if (signal?.aborted || (!busy && now - last >= quietMs) || now - t0 >= maxMs) finish();
       }, 50);
     });
   }
 
-  /** Scroll to the very top the way a person would, so lazy loaders that listen to wheel/scroll fire too. */
   function nudgeTop(sc, first) {
     try { first?.scrollIntoView({ block: 'start' }); } catch { /* ignore */ }
     sc.scrollTop = 0;
@@ -88,7 +80,7 @@
 
   function nearViewport(el, margin) {
     const r = el.getBoundingClientRect();
-    if (!r.width && !r.height) return true; // not laid out (or a test DOM): don't skip it
+    if (!r.width && !r.height) return true;
     return r.bottom >= -margin && r.top <= innerHeight + margin;
   }
 
@@ -101,21 +93,16 @@
     }
   }
 
-  async function checkpoint(info, timeoutMs) {
+  async function checkpoint(info, timeoutMs, signal) {
+    if (signal?.aborted) return 'stop';
     P.decision = null;
     progress({ phase: 'checkpoint', ...info }, true);
     const until = Date.now() + timeoutMs;
-    while (!P.decision && !P.abort && Date.now() < until) await sleep(200);
-    const choice = P.decision || 'stop';
+    while (!P.decision && !P.abort && !signal?.aborted && Date.now() < until) await sleep(50);
+    const choice = (P.abort || signal?.aborted) ? 'stop' : (P.decision || 'stop');
     P.decision = null;
     return choice;
   }
-
-  /**
-   * @returns {Promise<{ok:boolean, count?:number, topReached?:boolean, aborted?:boolean, stoppedAtCheckpoint?:boolean, seconds?:number, error?:string}>}
-   */
-  const STREAMING_SEL = 'button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="Stop response"],button[aria-label*="Stop streaming"],[data-is-streaming="true"],model-response[aria-busy="true"],.result-streaming';
-  const COLLAPSED_SEL = 'details:not([open]),[aria-expanded="false"][data-testid*="thought"],model-thoughts button[aria-expanded="false"],[data-testid*="artifact"],.artifact-block-cell,immersive-entry-chip,deep-research-confirmation-widget';
 
   function turnIndexOf(el) {
     if (!el || !el.closest) return null;
@@ -128,123 +115,212 @@
     return am ? Number(am[1]) : null;
   }
 
+  function turnIdOfEl(el) {
+    const scope = P.extract.scopeOf(el);
+    const th = el.closest('[data-transcript-key],[data-testid^="conversation-turn-"],[data-chatgpt-search-unit-key]');
+    return th ? (th.getAttribute('data-transcript-key') || th.getAttribute('data-testid') || th.getAttribute('data-chatgpt-search-unit-key') || '') : (scope.getAttribute('data-message-id') || '');
+  }
+
   async function fullLoad(req) {
     const L = { ...DEFAULTS, ...(req.limits || {}) };
+    const loadId = ++activeLoadId;
     P.abort = false;
-    const startPath = location.pathname;
-    const switched = () => location.pathname !== startPath;
-    const t0 = Date.now();
-    const opts = { ...req.opts, merge: false };
-    const chosen = P.detect.choose(P.detect.evaluate(), req.strategy);
-    if (!chosen || !chosen.count) return { ok: false, error: 'No messages detected to start from.' };
-    const current = () => P.detect.runOne(chosen.id);
-    const sc = scrollerFor(chosen.items[0].el);
-    const root = sc === document.scrollingElement || sc === document.documentElement ? document.body : sc;
-
-    // Phase 1: reach the beginning. Trust it only when the top is unchanged across quiet rounds.
-    let topReached = false, timedOut = false, streak = 0, lastSig = '';
-    while (!P.abort && !switched() && Date.now() - t0 < L.olderMs) {
-      nudgeTop(sc, current()[0]?.el);
-      await settle(root, L.quietMs, L.roundMaxMs);
-      if (switched()) break;
-      const items = current();
-      const sig = `${items.length}|${(items[0]?.el.textContent || '').slice(0, 120)}|${sc.scrollHeight}`;
-      progress({ phase: 'older', count: items.length });
-      if (sc.scrollTop <= 2 && sig === lastSig) {
-        if (++streak >= L.topRounds) { topReached = true; break; }
-      } else { streak = 0; lastSig = sig; }
-    }
-    if (switched()) { P.cache = null; progress({ phase: 'done', count: 0 }, true); return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
-    if (!topReached && !P.abort && Date.now() - t0 >= L.olderMs) timedOut = true;
-
-    // Phase 2: walk down, letting each screen render, capturing only what is new.
-    const harvest = new Map();
-    const seen = new WeakMap(); // element → text length when captured
-    const sawElements = new Set();
-    const harvestedIndices = [];
-    let chars = 0;
-    const take = () => {
-      if (switched()) return;
-      const fresh = current().filter(({ el }) => {
-        sawElements.add(el);
-        if (!nearViewport(el, innerHeight)) return false;
-        const len = el.textContent.length;
-        if (seen.get(el) === len) return false;
-        seen.set(el, len);
-        return true;
-      });
-      if (!fresh.length) return;
-      if (req.expand !== false) expand(fresh);
-      const fEls = [];
-      const extracted = P.extract.extract(fresh, opts, fEls);
-      for (let i = 0; i < extracted.length; i++) {
-        const m = extracted[i];
-        if (!harvest.has(m.key)) {
-          harvest.set(m.key, m);
-          chars += m.text.length;
-          const tidx = turnIndexOf(fEls[i]);
-          if (tidx != null) harvestedIndices.push(tidx);
-        }
+    const startHref = location.href, startPath = location.pathname;
+    const ac = new AbortController();
+    let didSwitch = false;
+    const switched = () => didSwitch || location.href !== startHref || location.pathname !== startPath || loadId !== activeLoadId;
+    const checkSwitch = () => {
+      if (!didSwitch && (location.href !== startHref || location.pathname !== startPath || loadId !== activeLoadId)) {
+        didSwitch = true; P.abort = true; P.cache = null;
+        if (!ac.signal.aborted) ac.abort();
       }
     };
+    const onStop = () => { P.abort = true; if (!ac.signal.aborted) ac.abort(); };
+    activeNavCb = checkSwitch;
+    activeStopCb = onStop;
+    addEventListener('popstate', checkSwitch);
+    addEventListener('hashchange', checkSwitch);
+    const navPoll = setInterval(checkSwitch, 50);
 
-    sc.scrollTop = 0;
-    await settle(root, L.stepQuietMs, L.stepMaxMs);
-    let nextAskAt = Date.now() + L.checkpointMs, nextAskCount = L.checkpointEvery, stoppedAtCheckpoint = false, reachedBottom = false, hitStepLimit = false;
-    for (let step = 0; step < L.maxSteps && !P.abort && !switched(); step++) {
-      take();
-      const pct = Math.min(99, Math.round(100 * (sc.scrollTop + sc.clientHeight) / Math.max(1, sc.scrollHeight)));
-      progress({ phase: 'capture', count: harvest.size, pct });
-      if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) { reachedBottom = true; break; }
+    try {
+      const t0 = Date.now();
+      const opts = { ...req.opts, merge: false };
+      const chosen = P.detect.choose(P.detect.evaluate(), req.strategy);
+      if (!chosen || !chosen.count) return { ok: false, error: 'No messages detected to start from.' };
+      const current = () => P.detect.runOne(chosen.id);
+      const sc = scrollerFor(chosen.items[0].el);
+      const root = sc === document.scrollingElement || sc === document.documentElement ? document.body : sc;
 
-      if (Date.now() >= nextAskAt || harvest.size >= nextAskCount) {
-        const choice = await checkpoint({ count: harvest.size, tokens: Math.ceil(chars / 4), seconds: Math.round((Date.now() - t0) / 1000), pct }, L.decideTimeoutMs);
+      let topReached = false, timedOut = false, streak = 0, lastSig = '';
+      while (!P.abort && !switched() && Date.now() - t0 < L.olderMs) {
+        nudgeTop(sc, current()[0]?.el);
+        await settle(root, L.quietMs, L.roundMaxMs, ac.signal);
+        checkSwitch();
         if (switched()) break;
-        if (choice !== 'continue') { stoppedAtCheckpoint = true; break; }
-        nextAskAt = Date.now() + L.checkpointMs;
-        nextAskCount = harvest.size + L.checkpointEvery;
+        const items = current();
+        const sig = `${items.length}|${(items[0]?.el.textContent || '').slice(0, 120)}|${sc.scrollHeight}`;
+        progress({ phase: 'older', count: items.length });
+        if (sc.scrollTop <= 2 && sig === lastSig) {
+          if (++streak >= L.topRounds) { topReached = true; break; }
+        } else { streak = 0; lastSig = sig; }
       }
-      sc.scrollTop += Math.max(120, sc.clientHeight * L.stepFraction);
-      await settle(root, L.stepQuietMs, L.stepMaxMs);
-    }
-    if (switched()) { P.cache = null; progress({ phase: 'done', count: 0 }, true); return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
-    if (!stoppedAtCheckpoint && !P.abort && !reachedBottom) hitStepLimit = true;
-    if (!stoppedAtCheckpoint && !P.abort) { await settle(root, L.stepQuietMs, L.stepMaxMs); if (!switched()) take(); sc.scrollTop = sc.scrollHeight; }
-    if (switched()) { P.cache = null; progress({ phase: 'done', count: 0 }, true); return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
+      checkSwitch();
+      if (switched()) { P.cache = null; if (loadId === activeLoadId) progress({ phase: 'done', count: 0 }, true); return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
+      if (!topReached && !P.abort && Date.now() - t0 >= L.olderMs) timedOut = true;
 
-    const parts = [...harvest.values()];
-    const messages = P.extract.mergeRuns(parts);
-    const unmountedAny = [...sawElements].some(el => !el.isConnected);
-    const virtualized = unmountedAny || harvest.size > current().length;
-    let hasIndexGap = false;
-    for (let i = 1; i < harvestedIndices.length; i++) {
-      if (harvestedIndices[i] !== harvestedIndices[i - 1] + 1) { hasIndexGap = true; break; }
+      const harvestList = []; // { el, m, prevKey, tidx }
+      const elToSlot = new WeakMap();
+      const uniqueTurnSlot = new Map();
+      const seen = new WeakMap();
+      const sawElements = new Set();
+      let chars = 0;
+      const take = () => {
+        checkSwitch();
+        if (switched()) return;
+        const allLive = current();
+        const tidCounts = new Map();
+        const liveIndexMap = new Map();
+        allLive.forEach((item, idx) => {
+          liveIndexMap.set(item.el, idx);
+          const tid = turnIdOfEl(item.el);
+          if (tid) tidCounts.set(tid, (tidCounts.get(tid) || 0) + 1);
+        });
+        const fresh = allLive.filter(({ el }) => {
+          sawElements.add(el);
+          if (!nearViewport(el, innerHeight)) return false;
+          const len = el.textContent.length;
+          if (seen.get(el) === len) return false;
+          seen.set(el, len);
+          return true;
+        });
+        if (!fresh.length) return;
+        if (req.expand !== false) expand(fresh);
+        const fEls = [];
+        const extracted = P.extract.extract(fresh, opts, fEls);
+        const matchedThisPass = new Set();
+        let lastMatchedIdx = -1;
+        for (let i = 0; i < extracted.length; i++) {
+          const m = extracted[i];
+          const el = fEls[i];
+          const liveIdx = liveIndexMap.get(el) ?? -1;
+          const prevLiveEl = liveIdx > 0 ? allLive[liveIdx - 1].el : null;
+          const prevSlot = prevLiveEl && elToSlot.has(prevLiveEl) ? elToSlot.get(prevLiveEl) : -1;
+          const prevKey = prevSlot >= 0 ? harvestList[prevSlot].m.key : '';
+          const tid = m.turnId || '';
+          const isUniqueTid = Boolean(tid && tidCounts.get(tid) === 1);
+          const tidx = turnIndexOf(el);
+          let slotIdx = -1;
+          if (elToSlot.has(el)) {
+            slotIdx = elToSlot.get(el);
+            chars += m.text.length - harvestList[slotIdx].m.text.length;
+            harvestList[slotIdx].m = m;
+            if (tidx != null) harvestList[slotIdx].tidx = tidx;
+          } else if (isUniqueTid && uniqueTurnSlot.has(tid)) {
+            slotIdx = uniqueTurnSlot.get(tid);
+            chars += m.text.length - harvestList[slotIdx].m.text.length;
+            harvestList[slotIdx] = { el, m, prevKey, tidx: tidx ?? harvestList[slotIdx].tidx };
+            elToSlot.set(el, slotIdx);
+          } else {
+            const relinkIdx = harvestList.findIndex((slot, idx) =>
+              idx > lastMatchedIdx && !matchedThisPass.has(idx) && !slot.el.isConnected && slot.m.key === m.key && slot.prevKey === prevKey
+            );
+            if (relinkIdx !== -1) {
+              slotIdx = relinkIdx;
+              harvestList[slotIdx].el = el;
+              harvestList[slotIdx].m = m;
+              if (tidx != null) harvestList[slotIdx].tidx = tidx;
+              elToSlot.set(el, slotIdx);
+            } else {
+              harvestList.push({ el, m, prevKey, tidx });
+              slotIdx = harvestList.length - 1;
+              chars += m.text.length;
+              elToSlot.set(el, slotIdx);
+              if (isUniqueTid) uniqueTurnSlot.set(tid, slotIdx);
+            }
+          }
+          matchedThisPass.add(slotIdx);
+          if (slotIdx > lastMatchedIdx) lastMatchedIdx = slotIdx;
+        }
+      };
+
+      sc.scrollTop = 0;
+      await settle(root, L.stepQuietMs, L.stepMaxMs, ac.signal);
+      checkSwitch();
+      let nextAskAt = Date.now() + L.checkpointMs, nextAskCount = L.checkpointEvery, stoppedAtCheckpoint = false, reachedBottom = false, hitStepLimit = false;
+      for (let step = 0; step < L.maxSteps && !P.abort && !switched(); step++) {
+        take();
+        if (switched()) break;
+        const pct = Math.min(99, Math.round(100 * (sc.scrollTop + sc.clientHeight) / Math.max(1, sc.scrollHeight)));
+        progress({ phase: 'capture', count: harvestList.length, pct });
+        if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) { reachedBottom = true; break; }
+
+        if (Date.now() >= nextAskAt || harvestList.length >= nextAskCount) {
+          const choice = await checkpoint({ count: harvestList.length, tokens: Math.ceil(chars / 4), seconds: Math.round((Date.now() - t0) / 1000), pct }, L.decideTimeoutMs, ac.signal);
+          checkSwitch();
+          if (switched()) break;
+          if (choice !== 'continue') { stoppedAtCheckpoint = true; break; }
+          nextAskAt = Date.now() + L.checkpointMs;
+          nextAskCount = harvestList.length + L.checkpointEvery;
+        }
+        sc.scrollTop += Math.max(120, sc.clientHeight * L.stepFraction);
+        await settle(root, L.stepQuietMs, L.stepMaxMs, ac.signal);
+        checkSwitch();
+      }
+      checkSwitch();
+      if (switched()) { P.cache = null; if (loadId === activeLoadId) progress({ phase: 'done', count: 0 }, true); return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
+      if (!stoppedAtCheckpoint && !P.abort && !reachedBottom) hitStepLimit = true;
+      if (!stoppedAtCheckpoint && !P.abort) { await settle(root, L.stepQuietMs, L.stepMaxMs, ac.signal); checkSwitch(); if (!switched()) take(); sc.scrollTop = sc.scrollHeight; }
+      checkSwitch();
+      if (switched()) { P.cache = null; if (loadId === activeLoadId) progress({ phase: 'done', count: 0 }, true); return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
+
+      const parts = harvestList.map(s => s.m);
+      const messages = P.extract.mergeRuns(parts);
+      const unmountedAny = [...sawElements].some(el => !el.isConnected);
+      const virtualized = unmountedAny || harvestList.length > current().length;
+      const rawIndices = harvestList.map(s => s.tidx).filter(v => v != null);
+      const uniqIndices = [];
+      for (const idx of rawIndices) if (uniqIndices[uniqIndices.length - 1] !== idx) uniqIndices.push(idx);
+      let hasIndexGap = false;
+      for (let i = 1; i < uniqIndices.length; i++) {
+        if (uniqIndices[i] !== uniqIndices[i - 1] + 1) { hasIndexGap = true; break; }
+      }
+      const hasStartGap = uniqIndices.length > 0 && uniqIndices[0] > 1;
+      const hasMonotonicIndices = uniqIndices.length >= 2 && rawIndices.length >= parts.length && !hasIndexGap && !hasStartGap;
+      const hasStreaming = hasLiveMatch(STREAMING_SEL);
+      const hasCollapsed = hasLiveMatch(COLLAPSED_SEL);
+      let coverage = 'confirmed_complete';
+      if (P.abort || stoppedAtCheckpoint || timedOut || hitStepLimit || !topReached || hasIndexGap || hasStartGap) {
+        coverage = 'partial';
+      } else if (hasStreaming || hasCollapsed || !(hasMonotonicIndices || (!virtualized && parts.length > 0))) {
+        coverage = 'top_reached_unconfirmed';
+      }
+      if (switched()) { P.cache = null; return { ok: false, aborted: true, switched: true, error: 'Conversation changed while loading.' }; }
+      const complete = coverage === 'confirmed_complete';
+      const last = parts[parts.length - 1];
+      P.cache = {
+        source: 'scroll', href: location.href, path: location.pathname, strategy: chosen.id, thinking: Boolean(opts.thinking),
+        messages, at: new Date().toISOString(), complete, coverage, topReached, timedOut, hitStepLimit,
+        partKeys: new Set(parts.map(m => m.key)),
+        lastPart: last ? { key: last.key, len: last.text.length } : null
+      };
+      progress({ phase: 'done', count: messages.length }, true);
+      return { ok: true, count: messages.length, topReached, coverage, complete, aborted: !!P.abort, stoppedAtCheckpoint, timedOut, hitStepLimit, seconds: Math.round((Date.now() - t0) / 1000) };
+    } finally {
+      clearInterval(navPoll);
+      removeEventListener('popstate', checkSwitch);
+      removeEventListener('hashchange', checkSwitch);
+      if (activeNavCb === checkSwitch) activeNavCb = null;
+      if (activeStopCb === onStop) activeStopCb = null;
     }
-    const hasMonotonicIndices = harvestedIndices.length >= 2 && harvestedIndices.length >= parts.length && !hasIndexGap;
-    const hasStreaming = Boolean(document.querySelector(STREAMING_SEL));
-    const hasCollapsed = Boolean(document.querySelector(COLLAPSED_SEL));
-    let coverage = 'confirmed_complete';
-    if (P.abort || stoppedAtCheckpoint || timedOut || hitStepLimit || !topReached || hasIndexGap) {
-      coverage = 'partial';
-    } else if (hasStreaming || hasCollapsed || !(hasMonotonicIndices || (!virtualized && parts.length > 0))) {
-      coverage = 'top_reached_unconfirmed';
-    }
-    const complete = coverage === 'confirmed_complete';
-    const last = parts[parts.length - 1];
-    P.cache = {
-      source: 'scroll', path: location.pathname, messages, at: new Date().toISOString(), complete, coverage, topReached, timedOut, hitStepLimit,
-      partKeys: new Set(parts.map(m => m.key)),
-      lastPart: last ? { key: last.key, len: last.text.length } : null
-    };
-    progress({ phase: 'done', count: messages.length }, true);
-    return { ok: true, count: messages.length, topReached, coverage, complete, aborted: !!P.abort, stoppedAtCheckpoint, timedOut, hitStepLimit, seconds: Math.round((Date.now() - t0) / 1000) };
   }
 
   P.loader = Object.freeze({
     fullLoad,
     scrollerFor,
     nudgeTop,
-    stop: () => { P.abort = true; },
-    decide: choice => { P.decision = choice === 'continue' ? 'continue' : 'stop'; }
+    onNavChange: () => activeNavCb?.(),
+    stop: () => { P.abort = true; try { activeStopCb?.(); } catch { /* ignore */ } },
+    decide: choice => { P.decision = choice === 'continue' ? 'continue' : 'stop'; },
+    limits: DEFAULTS
   });
 })();

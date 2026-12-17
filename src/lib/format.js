@@ -37,7 +37,11 @@ export function bodyFor(m, content, map, redactOn = false) {
     case 'links': return linksOf(m).map(([u, t]) => `- ${t ? t + ' — ' : ''}${safeExportUrl(u, redactOn)}`).join('\n');
     case 'textmedia': {
       let t = m.text;
-      if (map) for (const [url, local] of map) t = t.split(url).join(local);
+      if (map) for (const [url, local] of map) {
+        t = t.split(url).join(local);
+        const clean = safeExportUrl(url, true);
+        if (clean !== url) t = t.split(clean).join(local);
+      }
       return m.media.length ? `${t}\n\nAttachments:\n${m.media.map(x => mediaLine(x, map, redactOn)).join('\n')}` : t;
     }
     default: return m.text;
@@ -51,7 +55,8 @@ export function buildPmcV1Bundle(chat, indexes, o) {
   const msgs = indexes.map(i => ({ n: i + 1, ...chat.messages[i] }));
   const warnings = chat.warnings || [];
   const coverage = chat.coverage || 'visible';
-  const captureStatus = (coverage === 'confirmed_complete' || coverage === 'complete') && warnings.length === 0 ? 'complete' : 'incomplete';
+  const completenessWarnings = warnings.filter(w => w.code !== 'NON_TEXT_ATTACHMENTS');
+  const captureStatus = (coverage === 'confirmed_complete' || coverage === 'complete') && completenessWarnings.length === 0 ? 'complete' : 'incomplete';
   const redaction = o.redaction || { applied: false, counts: {}, totalCount: 0 };
   const body = m => bodyFor(m, o.content, o.mediaMap, Boolean(redaction.applied));
 
@@ -60,7 +65,7 @@ export function buildPmcV1Bundle(chat, indexes, o) {
     exportedAt: now.toISOString(),
     exporter: {
       name: 'PortMyChat',
-      version: o.version || chat.version || '1.2.0-beta.1'
+      version: o.version || chat.version || '1.2.0-beta.2'
     },
     source: {
       platform: chat.siteId || (chat.site || 'other').toLowerCase(),
@@ -123,9 +128,11 @@ export function build(chat, indexes, o) {
     : '';
   const stamp = now.toLocaleString(o.locale);
   const warnings = chat.warnings || [];
-  const warnBlock = warnings.length
-    ? `> [!WARNING] Incomplete Capture\n${warnings.map(w => `> - ${w.code}: ${w.message}`).join('\n')}\n\n`
-    : '';
+  const completenessWarnings = warnings.filter(w => w.code !== 'NON_TEXT_ATTACHMENTS');
+  const mediaNote = o.content === 'text' ? warnings.find(w => w.code === 'NON_TEXT_ATTACHMENTS') : null;
+  const warnBlock = (completenessWarnings.length
+    ? `> [!WARNING] Incomplete Capture\n${completenessWarnings.map(w => `> - ${w.code}: ${w.message}`).join('\n')}\n\n`
+    : '') + (mediaNote ? `> Note: ${mediaNote.message}\n\n` : '');
 
   switch (o.format) {
     case 'json':
@@ -138,14 +145,14 @@ export function build(chat, indexes, o) {
     case 'txt': {
       const plain = s => s.replace(/^#{1,6}\s+/gm, '').replace(/\*\*(.+?)\*\*/g, '$1');
       return handoff + `${chat.title}\n${chat.site} | ${chat.url}\nExported ${stamp} | ${o.scope}\n\n` +
-        (warnings.length ? `Warnings: ${warnings.map(w => `[${w.code}] ${w.message}`).join('; ')}\n\n` : '') +
+        (completenessWarnings.length ? `Warnings: ${completenessWarnings.map(w => `[${w.code}] ${w.message}`).join('; ')}\n\n` : '') + (mediaNote ? `Note: ${mediaNote.message}\n\n` : '') +
         msgs.map(m => `[#${m.n}] ${who(m.role).toUpperCase()}${when(m) ? ' · ' + when(m) : ''}\n${plain(body(m))}`).join('\n\n') + '\n';
     }
 
     default:
       return handoff +
         `<prior_conversation source="${attr(chat.site)}" title="${attr(chat.title)}" url="${attr(chat.url)}" exported="${now.toISOString()}" scope="${attr(o.scope)}">\n` +
-        (warnings.length ? `<!-- Capture warnings: ${attr(warnings.map(w => `${w.code}: ${w.message}`).join(' | '))} -->\n` : '') +
+        (completenessWarnings.length ? `<!-- Capture warnings: ${attr(completenessWarnings.map(w => `${w.code}: ${w.message}`).join(' | '))} -->\n` : '') +
         msgs.map(m => `<message index="${m.n}" role="${m.role}"${o.withTime && m.time ? ` time="${m.time}" time_local="${attr(when(m))}"` : ''}>\n${body(m)}\n</message>`).join('\n') +
         '\n</prior_conversation>\n';
   }

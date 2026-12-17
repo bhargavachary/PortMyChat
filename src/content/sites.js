@@ -45,10 +45,10 @@
         const tk = [];
         for (const el of document.querySelectorAll('[data-transcript-key]')) {
           const key = el.getAttribute('data-transcript-key') || '';
+          if (/reasoning|thought/i.test(key)) continue;
           const r = el.querySelector('[data-conversation-role]');
           let role = r ? normRole(r.getAttribute('data-conversation-role')) : null;
           if (!role) {
-            if (/reasoning|thought/i.test(key)) continue;
             if (/^user/i.test(key) || el.querySelector('[data-user-message-bubble]')) role = 'user';
             else if (/^assistant/i.test(key) || el.querySelector('[data-response-body],[data-chatgpt-assistant-response],[data-final-response]')) role = 'assistant';
             else role = inferRole(el);
@@ -74,7 +74,8 @@
         const rawAssist = topLevel([...document.querySelectorAll('[data-chatgpt-assistant-response], [data-final-response], [data-response-body]')])
           .filter(el => !userBubbles.some(u => u.contains(el) || el.contains(u)));
         const orphanUnits = topLevel([...document.querySelectorAll('[data-chatgpt-search-unit-key]')])
-          .filter(u => !userBubbles.some(x => u.contains(x) || x.contains(u)) && !rawAssist.some(x => u.contains(x) || x.contains(u)));
+          .filter(u => !userBubbles.some(x => u.contains(x) || x.contains(u)) && !rawAssist.some(x => u.contains(x) || x.contains(u)))
+          .filter(u => !u.closest('[data-transcript-key*="reasoning"],[data-transcript-key*="thought"]') && !/reasoning|thought/i.test(u.getAttribute('data-chatgpt-search-unit-key') || ''));
         if (userBubbles.length || rawAssist.length || orphanUnits.length) {
           const rawD = [];
           for (const el of userBubbles) rawD.push({ el, role: 'user' });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.2 (2026-12-17) — P0/P1/P2 Independent Review Closures
+- **P0:** Made `Load full chat` navigation abort irreversible across rapid `A → B → A` switches (continuous URL polling even while loading, immediate `AbortController` cancellation of `settle()`/`checkpoint()`, panel `MSG.STOP` + stale block, and per-path thread signature verification on return).
+- **P1:** Preserved identical/shared-prefix turns via full-text+media hashing and slot-based DOM/position deduplication; closed redaction gaps across JSON-quoted secrets, Markdown links/images, ZIP media filenames/`info.json`, and permission-denied PDF image placeholders (zero remote fetches); kept empty `toMarkdown()` results empty; separated attachment notes from transcript completeness; targeted verified chat composers by selector priority with ambiguity guards.
+- **P2:** Fixed ChatGPT reasoning exclusion in Pools B & D, streaming 50 MiB fetch cap propagation, image-only PDF permission requests, HTML-escaped `&` resolution in `markdownToHtml`, and `href`/`strategy`/`thinking` cache invalidation.
 ## 1.2.0-beta.1 (2026-12-17) — 3-Pass Principal Engineering Scrutiny
 - **Pass 1 (Capture & Loader):** Fixed CSS ancestor `visibility: hidden` + `opacity: 0` false rejections; rewrote ChatGPT native adapter to score cleaned/visible candidate pools across classic, transcript-key, conversation-turn, and 2026 live bubble/response markers; stopped erroneous merging of distinct keyed turns; added mid-load chat-switch abort, 4-level coverage truth, unmounted jump feedback, and 1-click `Copy DOM structure` diagnostics.
 - **Pass 2 (UX & Theme):** Added persistent `System / Light / Dark` appearance override in Settings synced live to open overlays, and styled all 4 coverage states in both themes.

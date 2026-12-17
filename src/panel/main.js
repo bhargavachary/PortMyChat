@@ -3,7 +3,7 @@ import { $, $$, tokens, debounce, debounceMax } from '../lib/util.js';
 import { send, MSG } from './api.js';
 import { defaultFilter, selectIndexes, parseTerms, describe } from '../lib/select.js';
 import { build, FORMATS, fmtTime } from '../lib/format.js';
-import { redactChat } from '../lib/redact.js';
+import { redactChat, redactText } from '../lib/redact.js';
 import { loadPrefs, savePrefs, onPrefsChanged, loadLimits, exportName, handoffFor, getStash, addStash, removeStash } from '../lib/store.js';
 import { saveText, collectMedia, foreignOrigins, requestMediaAccess, gatherMedia, saveZip, saveLoose, mediaAsDataUrls } from './download.js';
 import { LINKS, LIMITS } from '../lib/config.js';
@@ -252,11 +252,12 @@ function wantsMedia() {
 
 async function downloadExport() {
   if (isBlocked()) { await verifyLiveIdentityBeforeAction(); return; }
-  const rawItems = wantsMedia() ? collectMedia(state.chat.messages, state.selected) : [];
+  const rawAll = wantsMedia() ? collectMedia(state.chat.messages, state.selected) : [];
+  const rawItems = state.prefs.format === 'pdf' ? rawAll.filter(x => x.type === 'image') : rawAll;
   if (rawItems.length) await requestMediaAccess(foreignOrigins(rawItems, state.chat.url));
   if (!(await verifyLiveIdentityBeforeAction())) return;
   const { chat: c, redaction } = effectiveBundle();
-  const items = rawItems;
+  const items = rawItems.map(x => (redaction.applied ? { ...x, name: redactText(x.name || '', { stripUrls: true }).text } : x));
 
   if (state.prefs.format === 'pdf') return printPdf(items, c);
 
@@ -320,7 +321,7 @@ async function loadFullChat() {
       expand: state.prefs.expandShowMore, limits: loadLimits(state.prefs)
     });
     const how = r?.switched ? 'Stopped: switched conversation' : r?.stoppedAtCheckpoint ? 'Stopped at checkpoint (partial)' : r?.aborted ? 'Stopped (partial)' : r?.coverage === 'confirmed_complete' ? 'Confirmed complete' : r?.coverage === 'top_reached_unconfirmed' ? 'Beginning reached (completeness unconfirmed)' : 'Partial capture';
-    view.snack(r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Couldn’t scroll the chat'), 4500);
+    view.snack(r?.switched ? 'Load stopped: switched conversation.' : r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Couldn’t scroll the chat'), 4500);
   } finally {
     state.loading = false;
     view.checkpoint(null);
@@ -405,9 +406,11 @@ function bind() {
     if (e.source !== window.parent || e.data?.pmc !== true) return;
     if (e.data.action === 'changed') {
       if (e.data.urlChanged) {
+        ++state.scanSeq;
         state.chatStale = true;
         state.filter.picked = new Set();
-        view.renderIdentityBanner(true, 'Conversation URL changed — rescanning before copy or export.');
+        if (state.loading) send(state.tabId, { type: MSG.STOP }).catch(() => {});
+        view.renderIdentityBanner(true, state.loading ? 'Conversation URL changed — active load cancelled; rescanning before copy or export.' : 'Conversation URL changed — rescanning before copy or export.');
         if (!state.loading) void scan({ live: true });
       } else {
         onPageChange();

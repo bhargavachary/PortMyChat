@@ -37,3 +37,5 @@ footer { margin-top: 20px; color: var(--mut); font-size: 8.5pt; text-align: cent
   .bar { display: none; }
   #doc { margin: 0; padding: 0; box-shadow: none; max-width: none; border-radius: 0; }
 }
+
+.img-missing { display: inline-block; padding: 2px 8px; border-radius: 6px; border: 1px dashed var(--line); color: var(--mut); font-size: 9pt; }

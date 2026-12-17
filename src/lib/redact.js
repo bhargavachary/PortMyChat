@@ -32,10 +32,10 @@ const RULES = [
   },
   {
     category: 'generic_secret',
-    pattern: /\b(api_?key|secret(?:_?key)?|password|passwd|access_?token|refresh_?token|client_?secret|auth_?token)(\s*[:=]\s*)(['"]?)([^\s'"`,;]{8,})\3/gi,
-    replace: (match, key, sep, quote, value) => {
+    pattern: /(['"]?)\b(api_?key|secret(?:_?key)?|password|passwd|access_?token|refresh_?token|client_?secret|auth_?token)\1(\s*[:=]\s*)(['"]?)([^\s'",;}\]]{8,})\4/gi,
+    replace: (match, kq, key, sep, quote, value) => {
       if (value.startsWith('[REDACTED:')) return match;
-      return `${key}${sep}${quote}[REDACTED:SECRET]${quote}`;
+      return `${kq}${key}${kq}${sep}${quote}[REDACTED:SECRET]${quote}`;
     }
   },
   {
@@ -50,7 +50,18 @@ const RULES = [
   }
 ];
 
-export function redactText(input) {
+export function stripUrlQuery(text) {
+  let stripped = 0;
+  const out = String(text ?? '').replace(/https?:\/\/[^\s<>"\')\]]+/gi, url => {
+    const q = url.search(/[?#]/);
+    if (q === -1) return url;
+    stripped += 1;
+    return url.slice(0, q);
+  });
+  return { text: out, stripped };
+}
+
+export function redactText(input, opts = {}) {
   const counts = EMPTY_COUNTS();
   let text = String(input ?? '');
   let totalCount = 0;
@@ -66,6 +77,11 @@ export function redactText(input) {
       }
       return replacement;
     });
+  }
+  if (opts.stripUrls) {
+    const u = stripUrlQuery(text);
+    text = u.text;
+    if (u.stripped) { counts.generic_secret += u.stripped; totalCount += u.stripped; }
   }
   return { text, counts, totalCount };
 }
@@ -85,14 +101,14 @@ export function redactChat(chat, enabled = true) {
     totalCount += total;
   };
 
-  const titleRes = redactText(chat.title || '');
+  const titleRes = redactText(chat.title || '', { stripUrls: true });
   addCounts(titleRes.counts, titleRes.totalCount);
 
   const messages = (chat.messages || []).map(m => {
-    const textRes = redactText(m.text || '');
+    const textRes = redactText(m.text || '', { stripUrls: true });
     addCounts(textRes.counts, textRes.totalCount);
     const media = (m.media || []).map(x => {
-      const nameRes = redactText(x.name || '');
+      const nameRes = redactText(x.name || '', { stripUrls: true });
       addCounts(nameRes.counts, nameRes.totalCount);
       return { ...x, name: nameRes.text };
     });
@@ -100,7 +116,7 @@ export function redactChat(chat, enabled = true) {
   });
 
   const warnings = (chat.warnings || []).map(w => {
-    const wRes = redactText(w.message || '');
+    const wRes = redactText(w.message || '', { stripUrls: true });
     addCounts(wRes.counts, wRes.totalCount);
     return { ...w, message: wRes.text };
   });

@@ -2,13 +2,19 @@
 // constructs PortMyChat produces are recognised (headings, emphasis, code, lists, tables, quotes, links, images, rules).
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = u => (/^(https?:|data:image\/|blob:|media\/)/i.test(u) ? u : '#');
+const unescUrl = u => String(u || '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
 
 function inline(text, resolveImage) {
   const codes = [];
   let s = esc(text).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
   s = s
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, url) => `<img alt="${alt}" src="${esc(safeUrl(resolveImage ? resolveImage(url) : url))}">`)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, url) => `<a href="${safeUrl(url)}">${t}</a>`)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, rawUrl) => {
+      const u = unescUrl(rawUrl);
+      const resolved = resolveImage ? resolveImage(u) : u;
+      if (!resolved) return `<span class="img-missing">[Image unavailable: ${alt || 'image'}]</span>`;
+      return `<img alt="${alt}" src="${esc(safeUrl(resolved))}">`;
+    })
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, rawUrl) => `<a href="${esc(safeUrl(unescUrl(rawUrl)))}">${t}</a>`)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/~~(.+?)~~/g, '<del>$1</del>');

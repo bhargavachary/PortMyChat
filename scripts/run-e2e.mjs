@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(import.meta.dirname, "..");
-const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/beta-1.2.0-20261217-portmychat";
+const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/beta-1.2.0-beta2-20261217-portmychat";
 const chromiumPath = path.join(
   os.homedir(),
   "Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
@@ -374,13 +374,27 @@ async function main() {
     await gmPage.screenshot({ path: path.join(evidenceDir, "05-gemini-overlay.png") });
     await gmPage.close();
 
-    // 5. Long-chat loader smoke test on lazy.html (visible-page DOM scroller, zero sitedata)
+    // 5. Long-chat loader smoke test + mid-load A -> B -> A P0 abort on lazy.html
     const lzPage = await context.newPage();
     await lzPage.goto(LAZY_URL, { waitUntil: "domcontentloaded" });
     const { frame: lzFrame } = await openOverlayOnPage(sw, lzPage);
     await lzFrame.waitForSelector("#cardDetect:not([hidden])");
     await lzFrame.locator("#loadAll").click();
     await lzPage.waitForTimeout(1500);
+
+    await lzPage.evaluate(() => {
+      const sc = document.scrollingElement || document.documentElement;
+      sc.style.minHeight = "4000px";
+    });
+    await lzFrame.locator("#loadAll").click();
+    await lzPage.waitForTimeout(120);
+    await lzPage.evaluate(() => {
+      history.pushState({}, "", "/c/44444444temp");
+      history.pushState({}, "", "/c/33333333cccc");
+    });
+    await lzFrame.waitForFunction(() => document.querySelector("#loadAll span")?.textContent === "Load full chat", { timeout: 6000 });
+    const snackText = await lzFrame.locator("#snackbar").innerText();
+    assert.match(snackText, /switched conversation|Stopped/i, "Mid-load A->B->A must cancel load");
     await lzPage.close();
 
     assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join("; ")}`);
