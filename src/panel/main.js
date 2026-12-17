@@ -251,10 +251,12 @@ function wantsMedia() {
 }
 
 async function downloadExport() {
+  if (isBlocked()) { await verifyLiveIdentityBeforeAction(); return; }
+  const rawItems = wantsMedia() ? collectMedia(state.chat.messages, state.selected) : [];
+  if (rawItems.length) await requestMediaAccess(foreignOrigins(rawItems, state.chat.url));
   if (!(await verifyLiveIdentityBeforeAction())) return;
   const { chat: c, redaction } = effectiveBundle();
-  const items = wantsMedia() ? collectMedia(c.messages, state.selected) : [];
-  if (items.length) await requestMediaAccess(foreignOrigins(items, c.url));
+  const items = rawItems;
 
   if (state.prefs.format === 'pdf') return printPdf(items, c);
 

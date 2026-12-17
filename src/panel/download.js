@@ -5,6 +5,7 @@ import { send, MSG } from './api.js';
 import { safeName } from '../lib/util.js';
 import { createZip } from '../lib/zip.js';
 
+const MAX_FETCH_BYTES = 50 * 1024 * 1024;
 const MIME_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/heic': 'heic', 'application/pdf': 'pdf', 'video/mp4': 'mp4', 'audio/mpeg': 'mp3', 'text/plain': 'txt' };
 
 function download(options) {
@@ -49,7 +50,6 @@ export function foreignOrigins(items, pageUrl) {
 export async function requestMediaAccess(origins) {
   if (!origins.length) return true;
   try {
-    if (await chrome.permissions.contains({ origins })) return true;
     return await chrome.permissions.request({ origins });
   } catch { return false; }
 }
@@ -64,7 +64,13 @@ export async function fetchMedia(tabId, item) {
     try {
       if (await chrome.permissions.contains({ origins: [new URL(item.url).origin + '/*'] })) {
         const r = await fetch(item.url, { credentials: 'include' });
-        if (r.ok) { const b = await r.blob(); return { bytes: new Uint8Array(await b.arrayBuffer()), mime: b.type }; }
+        if (r.ok) {
+          const cl = Number(r.headers.get('content-length') || 0);
+          if (cl > MAX_FETCH_BYTES) throw new Error('File larger than 50 MB');
+          const b = await r.blob();
+          if (b.size > MAX_FETCH_BYTES) throw new Error('File larger than 50 MB');
+          return { bytes: new Uint8Array(await b.arrayBuffer()), mime: b.type };
+        }
       }
     } catch { /* fall back to the page */ }
   }
@@ -96,6 +102,11 @@ export async function gatherMedia(tabId, items, onProgress) {
 }
 
 /** One ZIP: <base>/chat.<ext>, <base>/media/*, <base>/info.json. */
+function safeMediaSource(url, stripQuery) {
+  if (!stripQuery || !/^https?:/.test(url)) return url;
+  try { const u = new URL(url); return u.origin + u.pathname; } catch { return url; }
+}
+
 export async function saveZip(base, chatFile, gathered, info) {
   const entries = [
     { name: `${base}/${chatFile.name}`, data: chatFile.text },
@@ -103,7 +114,7 @@ export async function saveZip(base, chatFile, gathered, info) {
     { name: `${base}/info.json`, data: JSON.stringify({
       ...info,
       redactionNote: 'Text redaction masks text and code only; image and file binaries are not redacted.',
-      media: gathered.files.map(f => ({ file: f.path, name: f.item.name, type: f.item.type, message: f.item.message, source: /^https?:/.test(f.item.url) ? f.item.url : 'page' })),
+      media: gathered.files.map(f => ({ file: f.path, name: f.item.name, type: f.item.type, message: f.item.message, source: /^https?:/.test(f.item.url) ? safeMediaSource(f.item.url, info?.redactionApplied !== false) : 'page' })),
       missing: gathered.failed.map(f => ({ name: f.name, message: f.message, reason: f.error }))
     }, null, 2) }
   ];

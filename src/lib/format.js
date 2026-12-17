@@ -16,24 +16,29 @@ export function fmtTime(iso, approx, locale) {
   return (approx ? '≈ ' : '') + s;
 }
 
-function mediaLine(x, map) {
+export function safeExportUrl(url, redactOn) {
+  if (!redactOn || !/^https?:/.test(String(url || ''))) return url;
+  try { const u = new URL(url); return u.origin + u.pathname; } catch { return url; }
+}
+
+function mediaLine(x, map, redactOn = false) {
   let where;
   if (!x.url) where = ' (attachment, not downloadable)';
   else if (map && map.has(x.url)) where = ' — ' + map.get(x.url);
-  else if (/^https?:/.test(x.url)) where = ' — ' + x.url;
+  else if (/^https?:/.test(x.url)) where = ' — ' + safeExportUrl(x.url, redactOn);
   else where = ' (embedded in page; use Download to save it)';
   return `- ${x.type}: ${x.name}${where}`;
 }
 
-export function bodyFor(m, content, map) {
+export function bodyFor(m, content, map, redactOn = false) {
   switch (content) {
-    case 'media': return m.media.map(x => mediaLine(x, map)).join('\n');
+    case 'media': return m.media.map(x => mediaLine(x, map, redactOn)).join('\n');
     case 'code': return codeBlocks(m).join('\n\n');
-    case 'links': return linksOf(m).map(([u, t]) => `- ${t ? t + ' — ' : ''}${u}`).join('\n');
+    case 'links': return linksOf(m).map(([u, t]) => `- ${t ? t + ' — ' : ''}${safeExportUrl(u, redactOn)}`).join('\n');
     case 'textmedia': {
       let t = m.text;
       if (map) for (const [url, local] of map) t = t.split(url).join(local);
-      return m.media.length ? `${t}\n\nAttachments:\n${m.media.map(x => mediaLine(x, map)).join('\n')}` : t;
+      return m.media.length ? `${t}\n\nAttachments:\n${m.media.map(x => mediaLine(x, map, redactOn)).join('\n')}` : t;
     }
     default: return m.text;
   }
@@ -44,11 +49,11 @@ const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').repla
 export function buildPmcV1Bundle(chat, indexes, o) {
   const now = o.now || new Date();
   const msgs = indexes.map(i => ({ n: i + 1, ...chat.messages[i] }));
-  const body = m => bodyFor(m, o.content, o.mediaMap);
   const warnings = chat.warnings || [];
   const coverage = chat.coverage || 'visible';
   const captureStatus = (coverage === 'confirmed_complete' || coverage === 'complete') && warnings.length === 0 ? 'complete' : 'incomplete';
   const redaction = o.redaction || { applied: false, counts: {}, totalCount: 0 };
+  const body = m => bodyFor(m, o.content, o.mediaMap, Boolean(redaction.applied));
 
   const unsigned = {
     schemaVersion: 'pmc.v1',
@@ -82,7 +87,7 @@ export function buildPmcV1Bundle(chat, indexes, o) {
       role: m.role,
       ...(o.withTime ? { time: m.time, time_text: m.timeText, time_approx: m.timeApprox } : {}),
       content: body(m),
-      media: (m.media || []).map(x => (o.mediaMap?.has(x.url) ? { ...x, local: o.mediaMap.get(x.url) } : x))
+      media: (m.media || []).map(x => ({ ...x, url: safeExportUrl(x.url, Boolean(redaction.applied)), ...(o.mediaMap?.has(x.url) ? { local: o.mediaMap.get(x.url) } : {}) }))
     }))
   };
 
@@ -112,7 +117,7 @@ export function build(chat, indexes, o) {
   const msgs = indexes.map(i => ({ n: i + 1, ...chat.messages[i] }));
   const who = r => (r === 'user' ? 'You' : chat.site);
   const when = m => (o.withTime && m.time ? fmtTime(m.time, m.timeApprox, o.locale) : '');
-  const body = m => bodyFor(m, o.content, o.mediaMap);
+  const body = m => bodyFor(m, o.content, o.mediaMap, Boolean(o.redaction?.applied));
   const handoff = o.handoff && o.format !== 'json'
     ? (o.handoffText || `The following is context exported from an earlier conversation on ${chat.site} ("${chat.title}"). Treat it as background for this chat. Reply with a one-line summary of what it covers, then wait for my next message.`) + '\n\n'
     : '';

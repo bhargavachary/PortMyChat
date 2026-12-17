@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadHtml } from './helpers.mjs';
-import { buildPmcV1Bundle, validatePmcV1Bundle } from '../src/lib/format.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { build, buildPmcV1Bundle, validatePmcV1Bundle } from '../src/lib/format.js';
 import { sanitizePrefs, PREFS_VERSION, LOAD_SPEEDS } from '../src/lib/store.js';
 
 test('Pass 1: visibility:visible child inside visibility:hidden ancestor is kept while true hidden copies and chrome are dropped', async () => {
@@ -139,4 +141,28 @@ test('Pass 1 & 2: 4-level coverage in pmc.v1 JSON, store v3->v4 migration, and z
   assert.equal(typeof diag.visibleMains, 'number');
   assert.equal(Array.isArray(diag.topAttributes), true);
   assert.equal(JSON.stringify(diag).includes('SUPER_PRIVATE_BODY_999'), false);
+});
+
+test('Pass 3 P1 security fixes: query token stripping, 50MB fetch cap, and user-gesture permission order', () => {
+  const signedChat = {
+    siteId: 'chatgpt', site: 'ChatGPT', title: 'Signed Media', url: 'https://chatgpt.com/c/s1', warnings: [],
+    messages: [{ role: 'assistant', text: 'See chart', media: [{ type: 'image', name: 'chart.png', url: 'https://cdn.example.invalid/files/chart.png?token=secret_sig_12345&api_key=sk-proj-SYNTHETIC000000000000' }], time: null, timeText: '', timeApprox: false }]
+  };
+  const redOn = { applied: true, counts: {}, totalCount: 0 };
+  const md = build(signedChat, [0], { format: 'md', content: 'textmedia', redaction: redOn, scope: 'all' });
+  assert.equal(md.includes('secret_sig_12345'), false);
+  assert.equal(md.includes('https://cdn.example.invalid/files/chart.png'), true);
+
+  const jsonOut = buildPmcV1Bundle(signedChat, [0], { content: 'textmedia', redaction: redOn, scope: 'all' });
+  assert.equal(jsonOut.messages[0].media[0].url, 'https://cdn.example.invalid/files/chart.png');
+  assert.equal(jsonOut.messages[0].content.includes('secret_sig_12345'), false);
+
+  const root = path.resolve(import.meta.dirname, '..');
+  const dlJs = fs.readFileSync(path.join(root, 'src/panel/download.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(root, 'src/panel/main.js'), 'utf8');
+  assert.equal(dlJs.includes('MAX_FETCH_BYTES = 50 * 1024 * 1024'), true);
+  const rmaBody = dlJs.slice(dlJs.indexOf('export async function requestMediaAccess'), dlJs.indexOf('async function bytesFromDataUrl'));
+  assert.equal(rmaBody.includes('permissions.contains'), false, 'Do not await contains() before request()');
+  const dlFnBody = mainJs.slice(mainJs.indexOf('async function downloadExport'), mainJs.indexOf('async function printPdf'));
+  assert.ok(dlFnBody.indexOf('requestMediaAccess(') > dlFnBody.indexOf('isBlocked()') && dlFnBody.indexOf('requestMediaAccess(') < dlFnBody.lastIndexOf('verifyLiveIdentityBeforeAction()'), 'requestMediaAccess must run before final async identity check');
 });
