@@ -1,3 +1,9 @@
+## 1.2.0-beta.3
+- Fix post-load cache wipe caused by mediaInText mismatch between loader.js and scan()
+- Capture all mounted elements in take() without nearViewport skipping
+- Show N messages captured · K selected and coverage state in panel stats
+- Add content-free loader/panel diagnostics
+
 # Changelog
 
 ## 1.2.0-beta.2 (2026-12-17) — P0/P1/P2 Independent Review Closures

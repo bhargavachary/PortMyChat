@@ -106,9 +106,21 @@ export function setFormatLabels(format) {
   $('#copy span').textContent = format === 'pdf' ? 'Copy text' : 'Copy';
 }
 
-export function renderStats({ count, total, tokens, media }, warnAt, blocked = false) {
+const COVERAGE_BADGE = {
+  confirmed_complete: 'Confirmed complete',
+  complete: 'Confirmed complete',
+  top_reached_unconfirmed: 'Beginning reached (completeness unconfirmed)',
+  partial: 'Partial capture',
+  visible: 'Visible content only'
+};
+
+export function renderStats({ count, total, tokens, media, coverage }, warnAt, blocked = false) {
   $('#selInfo').textContent = `${count} of ${total} selected`;
-  $('#stats').innerHTML = `<b>${count} message${count === 1 ? '' : 's'}</b> · ~${fmtK(tokens)} tokens${media ? ` · ${media} media` : ''}` +
+  const countLabel = count !== total
+    ? `${total} message${total === 1 ? '' : 's'} captured · ${count} selected`
+    : `${total} message${total === 1 ? '' : 's'} captured`;
+  const covLabel = coverage && COVERAGE_BADGE[coverage] ? ` · ${COVERAGE_BADGE[coverage]}` : '';
+  $('#stats').innerHTML = `<b>${countLabel}</b> · ~${fmtK(tokens)} tokens${media ? ` · ${media} media` : ''}${covLabel}` +
     (tokens > warnAt ? '<br><span class="warn">Large: narrow it with Keywords or Range</span>' : '');
   for (const s of ['#copy', '#download', '#stashBtn']) $(s).disabled = blocked || !count;
 }

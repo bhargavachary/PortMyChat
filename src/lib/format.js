@@ -65,7 +65,7 @@ export function buildPmcV1Bundle(chat, indexes, o) {
     exportedAt: now.toISOString(),
     exporter: {
       name: 'PortMyChat',
-      version: o.version || chat.version || '1.2.0-beta.2'
+      version: o.version || chat.version || '1.2.0-beta.3'
     },
     source: {
       platform: chat.siteId || (chat.site || 'other').toLowerCase(),

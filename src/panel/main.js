@@ -28,6 +28,7 @@ const state = {
   redactedChat: null,
   redaction: { applied: true, counts: {}, totalCount: 0 },
   chatStale: false,
+  lastLoadDiag: null,
   scanSeq: 0,
   prefs: null,
   strategy: 'auto',
@@ -208,7 +209,7 @@ function refresh() {
     $('#preview').value = out.length > LIMITS.previewChars ? out.slice(0, LIMITS.previewChars) + '\n\n… (preview shortened; Copy and Download include everything)' : out;
   }
   const media = state.selected.reduce((a, i) => a + redacted.messages[i].media.length, 0);
-  view.renderStats({ count: state.selected.length, total: redacted.messages.length, tokens: tokens(out), media }, LIMITS.largeTokenWarning, isBlocked());
+  view.renderStats({ count: state.selected.length, total: redacted.messages.length, tokens: tokens(out), media, coverage: redacted.coverage || 'visible' }, LIMITS.largeTokenWarning, isBlocked());
   view.setFormatLabels(state.prefs.format);
 }
 const refreshSoon = debounce(refresh, 120);
@@ -347,6 +348,7 @@ async function loadFullChat() {
       expand: state.prefs.expandShowMore, limits: loadLimits(state.prefs)
     });
     const how = r?.switched ? 'Stopped: switched conversation' : r?.stoppedAtCheckpoint ? 'Stopped at checkpoint (partial)' : r?.aborted ? 'Stopped (partial)' : r?.coverage === 'confirmed_complete' ? 'Confirmed complete' : r?.coverage === 'top_reached_unconfirmed' ? 'Beginning reached (completeness unconfirmed)' : 'Partial capture';
+    state.lastLoadDiag = r ? { ok: Boolean(r.ok), count: r.count || 0, observedParts: r.observedParts || 0, coverage: r.coverage || 'none', stopReason: r.stopReason || (r.switched ? 'switched' : 'error'), topReached: Boolean(r.topReached), reachedBottom: Boolean(r.reachedBottom), hasIndexGap: Boolean(r.hasIndexGap), hasStartGap: Boolean(r.hasStartGap), virtualized: Boolean(r.virtualized), seconds: r.seconds || 0 } : null;
     view.snack(r?.switched ? 'Load stopped: switched conversation.' : r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Couldn’t scroll the chat'), 4500);
   } finally {
     state.loading = false;
@@ -463,8 +465,10 @@ function bind() {
   });
   $('#copyDiag')?.addEventListener('click', async () => {
     const diag = hasTab() ? await send(state.tabId, { type: MSG.DIAGNOSE }).catch(e => ({ ok: false, error: e.message })) : { ok: false, error: 'No active chat tab' };
+    const panelDiag = { capturedCount: state.chat?.messages?.length ?? 0, selectedCount: state.selected?.length ?? 0, coverage: state.chat?.coverage || 'none', fromCache: Boolean(state.chat?.fromCache), warningCodes: (state.chat?.warnings || []).map(w => w.code), lastLoad: state.lastLoadDiag };
+    const fullDiag = { ...diag, ...panelDiag };
     try {
-      await navigator.clipboard.writeText(JSON.stringify(diag, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(fullDiag, null, 2));
       view.snack('Copied DOM structure diagnostics (zero chat text).');
     } catch { view.snack('Clipboard blocked. Click inside the panel and try again.'); }
   });

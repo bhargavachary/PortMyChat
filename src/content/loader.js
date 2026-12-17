@@ -155,7 +155,7 @@
 
     try {
       const t0 = Date.now();
-      const opts = { ...req.opts, merge: false };
+      const opts = { ...req.opts, mediaInText: true, merge: false };
       const chosen = P.detect.choose(P.detect.evaluate(), req.strategy);
       if (!chosen || !chosen.count) return { ok: false, error: 'No messages detected to start from.' };
       const current = () => P.detect.runOne(chosen.id);
@@ -198,7 +198,6 @@
         });
         const fresh = allLive.filter(({ el }) => {
           sawElements.add(el);
-          if (!nearViewport(el, innerHeight)) return false;
           const len = el.textContent.length;
           if (seen.get(el) === len) return false;
           seen.set(el, len);
@@ -315,7 +314,8 @@
         lastPart: last ? { key: last.key, len: last.text.length } : null
       };
       progress({ phase: 'done', count: messages.length }, true);
-      return { ok: true, count: messages.length, topReached, coverage, complete, aborted: !!P.abort, stoppedAtCheckpoint, timedOut, hitStepLimit, seconds: Math.round((Date.now() - t0) / 1000) };
+      const stopReason = P.abort ? 'stopped_by_user' : stoppedAtCheckpoint ? 'checkpoint' : timedOut ? 'older_timeout' : hitStepLimit ? 'step_limit' : 'completed';
+      return { ok: true, count: messages.length, observedParts: parts.length, topReached, reachedBottom, coverage, complete, stopReason, hasIndexGap, hasStartGap, virtualized, aborted: !!P.abort, stoppedAtCheckpoint, timedOut, hitStepLimit, seconds: Math.round((Date.now() - t0) / 1000) };
     } finally {
       clearInterval(navPoll);
       removeEventListener('popstate', checkSwitch);
