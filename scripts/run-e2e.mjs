@@ -49,6 +49,22 @@ async function openOverlayOnPage(sw, page) {
   throw new Error("Timed out waiting for PortMyChat overlay iframe on " + targetUrl);
 }
 
+async function openPreviewText(frame) {
+  if (await frame.evaluate(() => document.body.classList.contains("simple"))) {
+    await frame.locator("#advToggle").click();
+  }
+  const isOpen = await frame.evaluate(() => Boolean(document.querySelector("#previewBox")?.open));
+  if (!isOpen) {
+    await frame.locator("#previewBox summary").click();
+  }
+  await frame.waitForFunction(() => {
+    const box = document.querySelector("#previewBox");
+    const pv = document.querySelector("#preview");
+    return Boolean(box?.open && pv?.value && pv.value.length > 0);
+  }, null, { timeout: 5000 });
+  return frame.locator("#preview").inputValue();
+}
+
 async function main() {
   assert.equal(fs.existsSync(chromiumPath), true, `Chromium binary missing at ${chromiumPath}`);
   const realManifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
@@ -209,16 +225,7 @@ async function main() {
     assert.equal(await cgFrame.locator("#copy").isDisabled(), false, "Copy re-enabled after verified switch");
 
     // Verify preview & copy are redacted, contain Chat Beta (not Alpha), and Copy does NOT auto-stash
-    if (await cgFrame.evaluate(() => document.body.classList.contains("simple"))) {
-      await cgFrame.locator("#advToggle").click();
-    }
-    await cgFrame.locator("#previewBox summary").click();
-    await cgFrame.waitForFunction(() => {
-      const box = document.querySelector("#previewBox");
-      const pv = document.querySelector("#preview");
-      return box?.open && pv?.value && pv.value.length > 0;
-    }, null, { timeout: 5000 });
-    const previewVal = await cgFrame.locator("#preview").inputValue();
+    const previewVal = await openPreviewText(cgFrame);
     assert.ok(previewVal.includes("Chat Beta"), "Preview must carry Chat Beta title");
     assert.equal(previewVal.includes("Alpha reply"), false, "Preview must not contain stale Chat Alpha");
     assert.ok(previewVal.includes("[REDACTED:EMAIL]"));
@@ -280,8 +287,7 @@ async function main() {
     assert.ok((await clFrame.locator("#selInfo").innerText()).startsWith("1 of 2"));
     await clFrame.locator("#sender [data-v='all']").click();
     assert.ok((await clFrame.locator("#selInfo").innerText()).startsWith("2 of 2"));
-    await clFrame.locator("#previewBox summary").click();
-    const clPreview = await clFrame.locator("#preview").inputValue();
+    const clPreview = await openPreviewText(clFrame);
     assert.ok(clPreview.includes("First Claude paragraph."));
     assert.ok(clPreview.includes("Second Claude paragraph."));
     assert.ok(clPreview.includes("[REDACTED:API_KEY]"));
@@ -306,11 +312,7 @@ async function main() {
     await gmPage.goto(GEMINI_URL, { waitUntil: "domcontentloaded" });
     const { frame: gmFrame } = await openOverlayOnPage(sw, gmPage);
     await gmFrame.waitForSelector("#cardDetect:not([hidden])");
-    if (await gmFrame.evaluate(() => document.body.classList.contains("simple"))) {
-      await gmFrame.locator("#advToggle").click();
-    }
-    await gmFrame.locator("#previewBox summary").click();
-    const gmPreview = await gmFrame.locator("#preview").inputValue();
+    const gmPreview = await openPreviewText(gmFrame);
     assert.ok(gmPreview.includes("```typescript"));
     assert.ok(gmPreview.includes("| Platform | Status |"));
     assert.ok(gmPreview.includes("[REDACTED:API_KEY]"));
