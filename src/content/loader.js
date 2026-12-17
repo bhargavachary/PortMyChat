@@ -34,7 +34,10 @@
   }
 
   const isShown = el => !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  const hasLiveMatch = sel => [...document.querySelectorAll(sel)].some(el => !(P.detect?.isChrome?.(el)) && !(P.detect?.isHiddenCopy?.(el)));
+  const isControlChrome = el => el.matches?.('button[data-testid="stop-button"],button[aria-label*="Stop"]')
+    ? Boolean(el.closest('nav,aside,header,[role="navigation"],[role="dialog"]'))
+    : Boolean(P.detect?.isChrome?.(el));
+  const hasLiveMatch = sel => [...document.querySelectorAll(sel)].some(el => !isControlChrome(el) && !(P.detect?.isHiddenCopy?.(el)));
 
   function settle(root, quietMs, maxMs, signal) {
     if (signal?.aborted) return Promise.resolve();
@@ -125,16 +128,24 @@
     const L = { ...DEFAULTS, ...(req.limits || {}) };
     const loadId = ++activeLoadId;
     P.abort = false;
-    const startHref = location.href, startPath = location.pathname;
+    const startHref = location.href, startPath = location.pathname, startEpoch = P.navEpoch || 0;
     const ac = new AbortController();
     let didSwitch = false;
-    const switched = () => didSwitch || location.href !== startHref || location.pathname !== startPath || loadId !== activeLoadId;
+    const switched = () => didSwitch || location.href !== startHref || location.pathname !== startPath || (P.navEpoch || 0) !== startEpoch || loadId !== activeLoadId;
     const checkSwitch = () => {
-      if (!didSwitch && (location.href !== startHref || location.pathname !== startPath || loadId !== activeLoadId)) {
+      if (!didSwitch && (location.href !== startHref || location.pathname !== startPath || (P.navEpoch || 0) !== startEpoch || loadId !== activeLoadId)) {
         didSwitch = true; P.abort = true; P.cache = null;
         if (!ac.signal.aborted) ac.abort();
       }
     };
+    P._navListeners = P._navListeners || new Set();
+    P._navListeners.add(checkSwitch);
+    if (!P._historyHooked && history?.pushState) {
+      P._historyHooked = true;
+      const op = history.pushState, orp = history.replaceState;
+      history.pushState = function (...args) { const r = op.apply(this, args); for (const fn of (P._navListeners || [])) { try { fn(); } catch {} } return r; };
+      history.replaceState = function (...args) { const r = orp.apply(this, args); for (const fn of (P._navListeners || [])) { try { fn(); } catch {} } return r; };
+    }
     const onStop = () => { P.abort = true; if (!ac.signal.aborted) ac.abort(); };
     activeNavCb = checkSwitch;
     activeStopCb = onStop;
@@ -309,6 +320,7 @@
       clearInterval(navPoll);
       removeEventListener('popstate', checkSwitch);
       removeEventListener('hashchange', checkSwitch);
+      P._navListeners?.delete(checkSwitch);
       if (activeNavCb === checkSwitch) activeNavCb = null;
       if (activeStopCb === onStop) activeStopCb = null;
     }

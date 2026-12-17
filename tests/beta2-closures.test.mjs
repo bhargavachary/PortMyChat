@@ -167,3 +167,44 @@ test('P2-1 & P2-4b: Reasoning excluded in Pool B/D and P.cache invalidates on th
   const s3 = await page.send({ type: page.MSG.SCAN, strategy: 'auto', opts: { thinking: false } });
   assert.equal(s3.fromCache, false, 'href query change must invalidate cache');
 });
+
+test('P0-recheck: X -> A -> B (unverified) -> A with B DOM still mounted flags stale', async () => {
+  const page = loadHtml('<!doctype html><html><head><title>Chat X</title></head><body><main><div data-testid="user-message">X1</div></main></body></html>', 'https://claude.ai/chat/chat-x');
+  const sX = await page.send({ type: page.MSG.SCAN, strategy: 'auto' });
+  assert.equal(sX.identityStatus, 'verified');
+
+  page.window.history.pushState({}, '', '/chat/chat-a');
+  const main = page.window.document.querySelector('main');
+  main.innerHTML = '<div data-testid="user-message">A1</div>';
+  const sA = await page.send({ type: page.MSG.SCAN, strategy: 'auto' });
+  assert.equal(sA.identityStatus, 'verified');
+
+  page.window.history.pushState({}, '', '/chat/chat-b');
+  // Skip scanning B (B is unverified), replace DOM with B, then return to A while B DOM is mounted
+  main.innerHTML = '<div data-testid="user-message">B1</div>';
+  page.window.history.pushState({}, '', '/chat/chat-a');
+  const sBack = await page.send({ type: page.MSG.SCAN, strategy: 'auto' });
+  assert.equal(sBack.identityStatus, 'stale', 'Prior visit to X must not mask A -> B -> A stale detection');
+});
+
+test('P1-3 & P1-4: fullLoad aborts on <50ms A->B->A with watch stopped, and Stop button in <form> is detected', async () => {
+  const page = loadHtml('<!doctype html><html><head><title>Form Stop</title></head><body><main><div data-testid="user-message">Hi</div></main><form><button data-testid="stop-button">Stop</button></form></body></html>', 'https://claude.ai/chat/fs1');
+  const s = await page.send({ type: page.MSG.SCAN, strategy: 'auto' });
+  assert.ok(s.warnings.some(w => w.code === 'STREAMING_IN_PROGRESS'), 'Stop button inside <form> must trigger STREAMING_IN_PROGRESS');
+
+  // With watch stopped, <50ms A->B->A pushState must still abort fullLoad
+  const pLoad = page.P.loader.fullLoad({ opts: {}, limits: { ...LOAD_SPEEDS.normal, quietMs: 25, roundMaxMs: 120, stepQuietMs: 25, stepMaxMs: 120, topRounds: 2 } });
+  await new Promise(r => setTimeout(r, 10));
+  page.window.history.pushState({}, '', '/chat/fs2');
+  page.window.history.pushState({}, '', '/chat/fs1');
+  const r = await pLoad;
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Conversation changed while loading/i);
+});
+
+test('P1-2: panel clears #preview and #list on non-verified state and blocks refresh()', async () => {
+  const panelSrc = fs.readFileSync(new URL('../src/panel/main.js', import.meta.url), 'utf8');
+  assert.match(panelSrc, /function clearRenderedChat\(\)/);
+  assert.match(panelSrc, /if \(!state\.chat\?\.messages\.length \|\| isBlocked\(\)\)/);
+  assert.match(panelSrc, /res\.identityStatus !== 'verified'[\s\S]*?clearRenderedChat\(\)/);
+});

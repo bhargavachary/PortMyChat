@@ -7,7 +7,7 @@
   const CHECK_EVERY_MS = 700;
   const URL_POLL_MS = 250;
 
-  let observer = null, timer = 0, urlTimer = 0, notify = null, lastSig = '', lastHref = '', origPush = null, origReplace = null;
+  let observer = null, timer = 0, urlTimer = 0, notify = null, lastSig = '', lastHref = '', _unused = null;
 
   function signature() {
     const items = P.detect.runOne(P.lastUsed || 'native');
@@ -24,10 +24,13 @@
     P.cache = null;
     P.navEpoch = (P.navEpoch || 0) + 1;
     P.lastNavFromPath = prevPath;
-    P.sawNavAwayFrom = P.sawNavAwayFrom || P.lastIdentity?.path || prevPath;
+    P.navAwayPaths = P.navAwayPaths || new Set();
+    if (prevPath) P.navAwayPaths.add(prevPath);
+    if (P.lastIdentity?.path) P.navAwayPaths.add(P.lastIdentity.path);
     lastHref = location.href;
     lastSig = '';
     try { P.loader?.onNavChange?.(location.href); } catch { /* ignore */ }
+    if (P._navListeners) for (const fn of P._navListeners) { try { fn(location.href); } catch {} }
     notify?.({ urlChanged: true, href: location.href });
     return true;
   }
@@ -59,10 +62,13 @@
     addEventListener('popstate', schedule);
     addEventListener('hashchange', schedule);
     urlTimer = setInterval(handleUrlChange, URL_POLL_MS);
-    if (!origPush && history?.pushState) {
-      origPush = history.pushState; origReplace = history.replaceState;
-      history.pushState = function (...args) { const r = origPush.apply(this, args); handleUrlChange(); return r; };
-      history.replaceState = function (...args) { const r = origReplace.apply(this, args); handleUrlChange(); return r; };
+    P._navListeners = P._navListeners || new Set();
+    P._navListeners.add(handleUrlChange);
+    if (!P._historyHooked && history?.pushState) {
+      P._historyHooked = true;
+      const op = history.pushState, orp = history.replaceState;
+      history.pushState = function (...args) { const r = op.apply(this, args); for (const fn of (P._navListeners || [])) { try { fn(); } catch {} } return r; };
+      history.replaceState = function (...args) { const r = orp.apply(this, args); for (const fn of (P._navListeners || [])) { try { fn(); } catch {} } return r; };
     }
   }
 
@@ -76,8 +82,29 @@
     notify = null;
     removeEventListener('popstate', schedule);
     removeEventListener('hashchange', schedule);
-    if (origPush) { history.pushState = origPush; origPush = null; }
-    if (origReplace) { history.replaceState = origReplace; origReplace = null; }
+    P._navListeners?.delete(handleUrlChange);
+  }
+
+  P._navListeners = P._navListeners || new Set();
+  if (!P._historyHooked && history?.pushState) {
+    P._historyHooked = true;
+    let trackedHref = location.href;
+    const trackNav = () => {
+      if (location.href !== trackedHref) {
+        let prevPath = '';
+        try { prevPath = new URL(trackedHref).pathname; } catch { prevPath = location.pathname; }
+        trackedHref = location.href;
+        P.navEpoch = (P.navEpoch || 0) + 1;
+        P.navAwayPaths = P.navAwayPaths || new Set();
+        if (prevPath) P.navAwayPaths.add(prevPath);
+        if (P.lastIdentity?.path) P.navAwayPaths.add(P.lastIdentity.path);
+        P.cache = null;
+      }
+      for (const fn of (P._navListeners || [])) { try { fn(); } catch {} }
+    };
+    const op = history.pushState, orp = history.replaceState;
+    history.pushState = function (...args) { const r = op.apply(this, args); trackNav(); return r; };
+    history.replaceState = function (...args) { const r = orp.apply(this, args); trackNav(); return r; };
   }
 
   P.watch = Object.freeze({ start, stop, signature });

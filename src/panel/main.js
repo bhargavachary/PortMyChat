@@ -2,7 +2,7 @@
 import { $, $$, tokens, debounce, debounceMax } from '../lib/util.js';
 import { send, MSG } from './api.js';
 import { defaultFilter, selectIndexes, parseTerms, describe } from '../lib/select.js';
-import { build, FORMATS, fmtTime } from '../lib/format.js';
+import { build, FORMATS, fmtTime, safeExportUrl } from '../lib/format.js';
 import { redactChat, redactText } from '../lib/redact.js';
 import { loadPrefs, savePrefs, onPrefsChanged, loadLimits, exportName, handoffFor, getStash, addStash, removeStash } from '../lib/store.js';
 import { saveText, collectMedia, foreignOrigins, requestMediaAccess, gatherMedia, saveZip, saveLoose, mediaAsDataUrls } from './download.js';
@@ -140,6 +140,7 @@ async function scan({ quiet = false, live = false, retryCount = 0 } = {}) {
 
   if (res.identityStatus && res.identityStatus !== 'verified') {
     state.chatStale = true;
+    clearRenderedChat();
     view.renderSite(res.site);
     view.showChat();
     view.renderIdentityBanner(true, res.identityReason);
@@ -174,8 +175,19 @@ async function scan({ quiet = false, live = false, retryCount = 0 } = {}) {
   refresh();
 }
 
+function clearRenderedChat() {
+  state.redactedChat = null;
+  state.selected = [];
+  state.listKey = '';
+  const list = $('#list'); if (list) list.innerHTML = '';
+  const preview = $('#preview'); if (preview) preview.value = '';
+}
+
 function refresh() {
-  if (!state.chat?.messages.length) return;
+  if (!state.chat?.messages.length || isBlocked()) {
+    if (isBlocked()) clearRenderedChat();
+    return;
+  }
   const { chat: redacted, redaction } = effectiveBundle();
   state.redactedChat = redacted;
   state.redaction = redaction;
@@ -252,29 +264,30 @@ function wantsMedia() {
 
 async function downloadExport() {
   if (isBlocked()) { await verifyLiveIdentityBeforeAction(); return; }
-  const rawAll = wantsMedia() ? collectMedia(state.chat.messages, state.selected) : [];
+  const selected = [...state.selected];
+  const rawAll = wantsMedia() ? collectMedia(state.chat.messages, selected) : [];
   const rawItems = state.prefs.format === 'pdf' ? rawAll.filter(x => x.type === 'image') : rawAll;
   if (rawItems.length) await requestMediaAccess(foreignOrigins(rawItems, state.chat.url));
   if (!(await verifyLiveIdentityBeforeAction())) return;
   const { chat: c, redaction } = effectiveBundle();
   const items = rawItems.map(x => (redaction.applied ? { ...x, name: redactText(x.name || '', { stripUrls: true }).text } : x));
 
-  if (state.prefs.format === 'pdf') return printPdf(items, c);
+  if (state.prefs.format === 'pdf') return printPdf(items, c, selected);
 
   const { ext, mime } = FORMATS[state.prefs.format];
   const base = baseName(c);
   if (!items.length) {
-    await saveText(exportText(), `PortMyChat/${base}.${ext}`, mime);
+    await saveText(build(c, selected, outputOptions(c, redaction)), `PortMyChat/${base}.${ext}`, mime);
     view.snack(`Saved to Downloads/PortMyChat/${base}.${ext}`);
     return;
   }
   const gathered = await gatherMedia(state.tabId, items, (k, n) => view.progress(true, Math.round((100 * k) / Math.max(1, n))));
   view.progress(false);
-  const chatFile = { name: `chat.${ext}`, text: build(c, state.selected, outputOptions(c, redaction, { mediaMap: gathered.map })), mime };
+  const chatFile = { name: `chat.${ext}`, text: build(c, selected, outputOptions(c, redaction, { mediaMap: gathered.map })), mime };
   const info = {
     source: c.site, title: c.title, exported: new Date().toISOString(), version: VERSION,
     scope: outputOptions(c, redaction).scope, coverage: c.coverage, format: state.prefs.format,
-    messages: state.selected.length, redactionApplied: redaction.applied, sourceUrlIncluded: false
+    messages: selected.length, redactionApplied: redaction.applied, sourceUrlIncluded: false
   };
   if (state.prefs.zipMedia) await saveZip(base, chatFile, gathered, info);
   else await saveLoose(base, chatFile, gathered);
@@ -283,18 +296,25 @@ async function downloadExport() {
     (gathered.failed.length ? ` (${gathered.failed.length} couldn’t be fetched; listed in info.json)` : ''), 5000);
 }
 
-async function printPdf(items, c) {
+async function printPdf(items, c, selected = [...state.selected]) {
   if (!(await verifyLiveIdentityBeforeAction())) return;
   view.progress(true);
   const gathered = items.length ? await gatherMedia(state.tabId, items.filter(x => x.type === 'image')) : { files: [] };
-  const images = await mediaAsDataUrls(gathered);
+  const rawImages = await mediaAsDataUrls(gathered);
   view.progress(false);
   const who = r => (r === 'user' ? 'You' : c.site);
   const { redaction } = effectiveBundle();
+  const images = { ...rawImages };
+  if (redaction.applied) {
+    for (const [k, v] of Object.entries(rawImages)) {
+      const safe = safeExportUrl(k, true);
+      if (safe && !images[safe]) images[safe] = v;
+    }
+  }
   const job = {
     title: c.title, site: c.site, url: '', exported: new Date().toLocaleString(),
     scope: outputOptions(c, redaction).scope, coverage: c.coverage || 'visible', images,
-    messages: state.selected.map(i => {
+    messages: selected.map(i => {
       const m = c.messages[i];
       return {
         n: i + 1, role: m.role, who: who(m.role),
@@ -408,6 +428,7 @@ function bind() {
       if (e.data.urlChanged) {
         ++state.scanSeq;
         state.chatStale = true;
+        clearRenderedChat();
         state.filter.picked = new Set();
         if (state.loading) send(state.tabId, { type: MSG.STOP }).catch(() => {});
         view.renderIdentityBanner(true, state.loading ? 'Conversation URL changed — active load cancelled; rescanning before copy or export.' : 'Conversation URL changed — rescanning before copy or export.');
@@ -523,9 +544,11 @@ function bind() {
 
   onPrefsChanged(p => {
     const speedChanged = p.loadSpeed !== state.prefs.loadSpeed;
+    const thinkingChanged = Boolean(p.thinking) !== Boolean(state.prefs.thinking);
     state.prefs = p;
     applyPrefs();
-    if (state.chat?.messages.length) refresh();
+    if (thinkingChanged && state.chat) scan();
+    else if (state.chat?.messages.length) refresh();
     if (speedChanged) view.snack(`Load speed: ${SPEED_LABEL[p.loadSpeed]}`);
   });
 }

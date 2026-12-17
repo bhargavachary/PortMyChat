@@ -12,7 +12,7 @@ function render(data) {
     <div class="meta">${esc(data.site)}${data.url ? ' · ' + esc(data.url) : ''}${data.coverage ? ' · Coverage: ' + esc(data.coverage) : ''}</div>
     <div class="meta">Exported ${esc(data.exported)} · ${esc(data.scope)}</div></header>`];
   for (const m of data.messages) {
-    const attachments = m.media.filter(x => !data.images?.[x.url] || !m.text.includes(x.url));
+    const attachments = m.media.filter(x => !data.images?.[x.url] || (!m.text.includes(x.url) && !m.text.includes(x.url.split(/[?#]/)[0])));
     parts.push(`<section class="msg ${m.role === 'user' ? 'user' : 'assistant'}">
       <div class="who"><b>${esc(m.who)}</b><span>#${m.n}</span>${m.when ? `<span>${esc(m.when)}</span>` : ''}</div>
       ${markdownToHtml(m.text, img)}

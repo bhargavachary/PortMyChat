@@ -82,7 +82,7 @@
         }
       }
 
-      if (identityStatus === 'verified' && P.sawNavAwayFrom === path && P.knownThreads.has(path)) {
+      if (identityStatus === 'verified' && P.navAwayPaths?.has(path) && P.knownThreads.has(path)) {
         const known = P.knownThreads.get(path);
         const hasOverlap = messages.some(m => known.keysSet.has(m.key));
         if (!hasOverlap) {
@@ -105,7 +105,7 @@
       };
       P.lastIdentity = rec;
       P.knownThreads.set(path, rec);
-      if (P.sawNavAwayFrom === path) P.sawNavAwayFrom = null;
+      if (P.navAwayPaths?.has(path)) P.sawNavAwayFrom = null;
     }
 
     return { identityStatus, identityReason, indices: uniqIndices };
@@ -113,7 +113,10 @@
 
   function collectWarnings(site, items, messages, indices, coverage) {
     const warnings = [];
-    const hasLive = sel => [...document.querySelectorAll(sel)].some(el => !(P.detect?.isChrome?.(el)) && !(P.detect?.isHiddenCopy?.(el)));
+    const isControlChrome = el => el.matches?.('button[data-testid="stop-button"],button[aria-label*="Stop"]')
+      ? Boolean(el.closest('nav,aside,header,[role="navigation"],[role="dialog"]'))
+      : Boolean(P.detect?.isChrome?.(el));
+    const hasLive = sel => [...document.querySelectorAll(sel)].some(el => !isControlChrome(el) && !(P.detect?.isHiddenCopy?.(el)));
     if (hasLive('button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="Stop response"],button[aria-label*="Stop streaming"],[data-is-streaming="true"],model-response[aria-busy="true"],.result-streaming')) {
       warnings.push({ code: 'STREAMING_IN_PROGRESS', message: 'Reply appears to still be streaming; the latest turn may be partial.' });
     }
@@ -143,7 +146,9 @@
     await P.teach.loadLearned();
     const href = location.href, path = location.pathname;
     if (P.lastSeenPath && P.lastSeenPath !== path) {
-      P.sawNavAwayFrom = P.sawNavAwayFrom || P.lastIdentity?.path || P.lastSeenPath;
+      P.navAwayPaths = P.navAwayPaths || new Set();
+      P.navAwayPaths.add(P.lastSeenPath);
+      if (P.lastIdentity?.path) P.navAwayPaths.add(P.lastIdentity.path);
     }
     P.lastSeenPath = path;
     const thinking = Boolean(opts.thinking);
