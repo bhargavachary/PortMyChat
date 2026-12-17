@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PortMyChat",
   "short_name": "PortMyChat",
-  "version": "1.0.3",
+  "version": "1.2.0",
   "description": "Move AI chats between ChatGPT, Claude and Gemini. Export all or part of a thread, with media and timestamps. 100% local.",
   "homepage_url": "https://github.com/bhargavachary/PortMyChat",
   "minimum_chrome_version": "116",
@@ -58,5 +58,5 @@
       "description": "Show or hide PortMyChat on this page"
     }
   },
-  "version_name": "1.1.0-alpha.3"
+  "version_name": "1.2.0-beta.1"
 }

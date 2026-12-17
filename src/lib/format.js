@@ -47,7 +47,7 @@ export function buildPmcV1Bundle(chat, indexes, o) {
   const body = m => bodyFor(m, o.content, o.mediaMap);
   const warnings = chat.warnings || [];
   const coverage = chat.coverage || 'visible';
-  const captureStatus = coverage === 'complete' && warnings.length === 0 ? 'complete' : 'incomplete';
+  const captureStatus = (coverage === 'confirmed_complete' || coverage === 'complete') && warnings.length === 0 ? 'complete' : 'incomplete';
   const redaction = o.redaction || { applied: false, counts: {}, totalCount: 0 };
 
   const unsigned = {
@@ -55,7 +55,7 @@ export function buildPmcV1Bundle(chat, indexes, o) {
     exportedAt: now.toISOString(),
     exporter: {
       name: 'PortMyChat',
-      version: o.version || chat.version || '1.1.0-alpha.3'
+      version: o.version || chat.version || '1.2.0-beta.1'
     },
     source: {
       platform: chat.siteId || (chat.site || 'other').toLowerCase(),

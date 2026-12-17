@@ -102,6 +102,7 @@ export async function saveZip(base, chatFile, gathered, info) {
     ...gathered.files.map(f => ({ name: `${base}/${f.path}`, data: f.bytes })),
     { name: `${base}/info.json`, data: JSON.stringify({
       ...info,
+      redactionNote: 'Text redaction masks text and code only; image and file binaries are not redacted.',
       media: gathered.files.map(f => ({ file: f.path, name: f.item.name, type: f.item.type, message: f.item.message, source: /^https?:/.test(f.item.url) ? f.item.url : 'page' })),
       missing: gathered.failed.map(f => ({ name: f.name, message: f.message, reason: f.error }))
     }, null, 2) }

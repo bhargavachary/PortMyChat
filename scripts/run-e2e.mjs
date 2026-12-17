@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(import.meta.dirname, "..");
-const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/milestone-a3-20261217-portmychat";
+const evidenceDir = "/Users/bhargav/ProjectsSpace/evidence/beta-1.2.0-20261217-portmychat";
 const chromiumPath = path.join(
   os.homedir(),
   "Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
@@ -116,12 +116,19 @@ async function main() {
     const LAZY_URL = "https://chatgpt.com/c/33333333cccc";
 
     const routes = new Map([
-      [CHAT_A_URL, `<!doctype html><html><head><title>Chat Alpha | ChatGPT</title></head><body><main>
-        <div id="thread-a">
-          <div data-chatgpt-search-unit-key="msg-alpha-u1-901"><div data-user-message-bubble="true">ALPHA-ONLY-731 sk-proj-SYNTHETIC000000000000000000000000</div></div>
-          <div data-chatgpt-search-unit-key="msg-alpha-a1-902"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Alpha reply only.</div></div></div>
-        </div>
-      </main></body></html>`],
+      [CHAT_A_URL, `<!doctype html><html><head><title>Chat Alpha | ChatGPT</title><style>.hid{visibility:hidden}.vis{visibility:visible}</style></head><body>
+        <nav><div data-chatgpt-search-unit-key="nav-noise-1">Sidebar chip 1</div><div data-chatgpt-search-unit-key="nav-noise-2">Sidebar chip 2</div></nav>
+        <div class="hid"><div data-user-message-bubble="true">Hidden measurement duplicate</div></div>
+        <main>
+          <div id="thread-a" class="hid"><div class="vis">
+            <div data-chatgpt-search-unit-key="opaque-uuid-1"><div data-user-message-bubble="true">ALPHA-ONLY-731 sk-proj-SYNTHETIC000000000000000000000000</div></div>
+            <div data-chatgpt-search-unit-key="opaque-uuid-2"><div data-response-body="true">Alpha reply 1</div></div>
+            <div data-chatgpt-search-unit-key="opaque-uuid-3"><div data-user-message-bubble="true">Alpha follow-up 2</div></div>
+            <div data-chatgpt-search-unit-key="opaque-uuid-4"><div data-chatgpt-assistant-response="true"><div data-final-response="true">Alpha reply 2</div></div></div>
+            <div data-chatgpt-search-unit-key="opaque-uuid-5"><div data-user-message-bubble="true">Alpha question 3</div></div>
+            <div data-chatgpt-search-unit-key="opaque-uuid-6"><div data-response-body="true">Alpha reply 3</div></div>
+          </div></div>
+        </main></body></html>`],
       [CLAUDE_URL, `<!doctype html><html><head><title>Claude Draft Test - Claude</title></head><body>
         <main><div class="sidebar-shell">Shell</div></main>
         <section>
@@ -165,6 +172,13 @@ async function main() {
     const optText = await optPage.locator("main").innerText();
     assert.equal(/exact loading/i.test(optText), false, "Exact Loading must not appear in Settings");
     assert.equal(await optPage.locator("input[data-pref='redact']").isChecked(), true, "Redaction must default ON");
+    await optPage.locator("[data-pref='theme'] [data-v='dark']").click();
+    assert.equal(await optPage.evaluate(() => document.documentElement.dataset.theme), "dark");
+    await optPage.waitForTimeout(350);
+    await optPage.screenshot({ path: path.join(evidenceDir, "01-settings-dark.png") });
+    await optPage.locator("[data-pref='theme'] [data-v='system']").click();
+    assert.equal(await optPage.evaluate(() => document.documentElement.dataset.theme), "system");
+    await optPage.waitForTimeout(350);
     await optPage.screenshot({ path: path.join(evidenceDir, "01-settings.png") });
     await optPage.close();
 
@@ -175,7 +189,7 @@ async function main() {
     await cgPage.goto(CHAT_A_URL, { waitUntil: "domcontentloaded" });
     const { frame: cgFrame } = await openOverlayOnPage(sw, cgPage);
     await cgFrame.waitForSelector("#cardDetect:not([hidden])");
-    assert.equal(await cgFrame.locator("#count").innerText(), "2");
+    assert.equal(await cgFrame.locator("#count").innerText(), "6");
 
     // Verify ~15% wider overlay (480px) and explicit Advanced options checkbox toggle
     const panelWidth = await cgFrame.evaluate(() => window.innerWidth);
@@ -191,6 +205,12 @@ async function main() {
     assert.equal(await cgFrame.evaluate(() => document.body.classList.contains('simple')), false);
     assert.equal(await cgFrame.locator("#sender").isVisible(), true);
     await cgPage.screenshot({ path: path.join(evidenceDir, "02b-chatgpt-advanced.png") });
+    await cgFrame.evaluate(() => { globalThis.__diagCopied = ""; if (navigator.clipboard) navigator.clipboard.writeText = async (t) => { globalThis.__diagCopied = t; }; });
+    await cgFrame.locator("#cardDetect details.more summary").click();
+    await cgFrame.locator("#copyDiag").click();
+    await cgFrame.waitForFunction(() => globalThis.__diagCopied && globalThis.__diagCopied.length > 0);
+    const diagJson = await cgFrame.evaluate(() => globalThis.__diagCopied);
+    assert.equal(diagJson.includes("ALPHA-ONLY-731"), false, "Diagnostics must contain zero chat text");
 
     await cgFrame.locator("#advToggle").uncheck();
     assert.equal(await cgFrame.evaluate(() => document.body.classList.contains('simple')), true);
@@ -217,7 +237,7 @@ async function main() {
     // Now hide Chat A and mount Chat B with CodeMirror + email
     await cgPage.evaluate(() => {
       const a = document.getElementById("thread-a");
-      a.style.visibility = "hidden";
+      a.style.display = "none";
       const b = document.createElement("div");
       b.id = "thread-b";
       b.innerHTML = `
@@ -296,8 +316,8 @@ async function main() {
     });
     await cgFrame.waitForSelector("#identityBanner:not([hidden])", { timeout: 5000 });
     await cgPage.evaluate(() => {
-      document.getElementById("thread-b").style.visibility = "hidden";
-      document.getElementById("thread-a").style.visibility = "";
+      document.getElementById("thread-b").style.display = "none";
+      document.getElementById("thread-a").style.display = "";
     });
     await cgFrame.locator("#rescanInline").click();
     await cgFrame.waitForSelector("#identityBanner", { state: "hidden", timeout: 5000 });

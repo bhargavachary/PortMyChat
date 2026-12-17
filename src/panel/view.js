@@ -184,9 +184,11 @@ export function checkpoint(info) {
 }
 
 const COVERAGE = {
-  complete: 'Whole chat captured, starting from the very first message.',
-  partial: 'This may not be the whole chat: the beginning could not be confirmed. Scroll to the very top yourself, wait until it stops loading, then press Load full chat again.',
-  visible: 'Showing the messages currently loaded on the page. For a long chat, press Load full chat so nothing is missed.'
+  confirmed_complete: 'Confirmed complete — captured from first to last message with no detected gaps.',
+  complete: 'Confirmed complete — captured from first to last message with no detected gaps.',
+  top_reached_unconfirmed: 'Beginning reached — completeness unconfirmed (virtualized, streaming, or collapsed content may affect count).',
+  partial: 'Partial capture — stopped early, timed out, or detected missing turn indices.',
+  visible: 'Visible content only — showing turns currently mounted on the page. Use Load full chat for long threads.'
 };
 export function renderCoverage(kind) {
   const el = $('#coverage');

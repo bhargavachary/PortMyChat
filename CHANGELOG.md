@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.1 (2026-12-17) — 3-Pass Principal Engineering Scrutiny
+- **Pass 1 (Capture & Loader):** Fixed CSS ancestor `visibility: hidden` + `opacity: 0` false rejections; rewrote ChatGPT native adapter to score cleaned/visible candidate pools across classic, transcript-key, conversation-turn, and 2026 live bubble/response markers; stopped erroneous merging of distinct keyed turns; added mid-load chat-switch abort, 4-level coverage truth, unmounted jump feedback, and 1-click `Copy DOM structure` diagnostics.
+- **Pass 2 (UX & Theme):** Added persistent `System / Light / Dark` appearance override in Settings synced live to open overlays, and styled all 4 coverage states in both themes.
+- **Pass 3 (Security, Review & Verification):** Expanded unit + virtualized E2E suites and completed independent Codex adversarial review on `biggyaan-mini`.
 ## 1.1.0-alpha.3 (2026-12-17) — Overlay UX & Layout Polish
 - Replaced the ambiguous 3-line sliders icon button in the header with an explicit, labeled `Advanced options` checkbox (`#advToggle`) inside a clean top mode bar.
 - Increased the floating overlay width and blocked-page fallback popup window by ~14.3% (`420px` → `480px`) and refined card/actionbar/footer spacing to reduce congestion.

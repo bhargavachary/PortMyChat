@@ -16,7 +16,8 @@ function snack(msg) {
 }
 
 const save = debounce(async () => { await savePrefs(prefs); snack('Saved'); }, 250);
-function set(key, value) { prefs[key] = value; save(); if (key === 'fileName') namePreview(); }
+function applyTheme(t) { document.documentElement.dataset.theme = t || 'system'; }
+function set(key, value) { prefs[key] = value; save(); if (key === 'fileName') namePreview(); if (key === 'theme') applyTheme(value); }
 
 function namePreview() {
   $('#namePreview').textContent = exportName(prefs.fileName, { title: 'Database design for a habit tracker', site: 'ChatGPT' }) + '.md';
@@ -30,6 +31,7 @@ function fill() {
     else if (el.type === 'checkbox') el.checked = !!v;
     else if (document.activeElement !== el) el.value = v;
   }
+  applyTheme(prefs.theme);
   namePreview();
 }
 

@@ -156,13 +156,13 @@ test('Redaction, SHA-256, and pmc.v1 JSON consistency across outputs', () => {
   assert.equal(redactText('safe v1.2.3 on 2026-12-17').totalCount, 0);
 
   for (const format of ['pack', 'md', 'txt', 'json', 'pdf']) {
-    const out = build(chat, [0, 1], { format, content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.3' });
+    const out = build(chat, [0, 1], { format, content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.2.0-beta.1' });
     assert.equal(out.includes('SYNTHETIC000000000000'), false, `${format} leaked API key`);
     assert.equal(out.includes('alex.synthetic@example.invalid'), false, `${format} leaked email`);
     assert.equal(out.includes('synthetic_bearer_token_000000'), false, `${format} leaked bearer`);
   }
 
-  const jsonBundle = JSON.parse(build(chat, [0, 1], { format: 'json', content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.1.0-alpha.3' }));
+  const jsonBundle = JSON.parse(build(chat, [0, 1], { format: 'json', content: 'text', withTime: false, handoff: false, scope: 'all', redaction, version: '1.2.0-beta.1' }));
   assert.deepEqual(validatePmcV1Bundle(jsonBundle), { valid: true, errors: [] });
   assert.equal(sha256Hex('portmychat'), crypto.createHash('sha256').update('portmychat').digest('hex'));
 });

@@ -46,7 +46,8 @@ test('markdown → HTML: structure, escaping, safe links, image resolution', () 
 
 test('settings: unknown or invalid values fall back to defaults; old versions migrate', () => {
   const p = sanitizePrefs({ v: 1, format: 'pdf', mode: 'weird', lastN: '50', checkpointSeconds: 5, zipMedia: 'yes', handoffText: '   ', extra: 1, strategyBySite: { claude: 'labels' } });
-  assert.equal(p.v, 3);
+  assert.equal(p.v, 4);
+  assert.equal(p.theme, 'system');
   assert.equal('siteData' in sanitizePrefs({ siteData: true }), false);
   assert.equal(p.redact, true);
   assert.equal(p.format, 'pdf');

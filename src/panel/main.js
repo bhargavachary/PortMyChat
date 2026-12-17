@@ -13,9 +13,11 @@ const { VERSION, PRINT_PATH } = globalThis.PMC_PROTOCOL;
 const params = new URLSearchParams(location.search);
 const standalone = window.parent === window;
 const COVERAGE_NOTE = {
-  complete: ' (whole chat)',
-  partial: ' (partial capture: beginning not confirmed)',
-  visible: ' (messages loaded on the page)'
+  confirmed_complete: ' (confirmed complete)',
+  complete: ' (confirmed complete)',
+  top_reached_unconfirmed: ' (beginning reached; completeness unconfirmed)',
+  partial: ' (partial capture)',
+  visible: ' (visible content only)'
 };
 const SPEED_LABEL = { fast: 'Fast loading', normal: 'Normal loading', thorough: 'Thorough loading' };
 
@@ -200,6 +202,7 @@ function persist() { savePrefs(state.prefs); }
 
 function applyPrefs() {
   const p = state.prefs;
+  document.documentElement.dataset.theme = p.theme || 'system';
   Object.assign(state.filter, { content: p.content, sender: p.sender, pair: p.pair, lastN: p.lastN, lastUnit: p.lastUnit });
   view.setMode(p.mode);
   view.setOn('#content', p.content);
@@ -287,7 +290,7 @@ async function printPdf(items, c) {
   const { redaction } = effectiveBundle();
   const job = {
     title: c.title, site: c.site, url: '', exported: new Date().toLocaleString(),
-    scope: outputOptions(c, redaction).scope, images,
+    scope: outputOptions(c, redaction).scope, coverage: c.coverage || 'visible', images,
     messages: state.selected.map(i => {
       const m = c.messages[i];
       return {
@@ -314,7 +317,7 @@ async function loadFullChat() {
       type: MSG.LOAD, strategy: state.strategy, opts: { thinking: state.prefs.thinking },
       expand: state.prefs.expandShowMore, limits: loadLimits(state.prefs)
     });
-    const how = r?.stoppedAtCheckpoint ? 'Stopped at the checkpoint' : r?.aborted ? 'Stopped' : r?.complete ? 'Whole chat captured' : 'Captured, but the beginning wasn’t confirmed';
+    const how = r?.switched ? 'Stopped: switched conversation' : r?.stoppedAtCheckpoint ? 'Stopped at checkpoint (partial)' : r?.aborted ? 'Stopped (partial)' : r?.coverage === 'confirmed_complete' ? 'Confirmed complete' : r?.coverage === 'top_reached_unconfirmed' ? 'Beginning reached (completeness unconfirmed)' : 'Partial capture';
     view.snack(r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Couldn’t scroll the chat'), 4500);
   } finally {
     state.loading = false;
@@ -327,7 +330,12 @@ async function loadFullChat() {
 
 async function jump(target) {
   const r = await send(state.tabId, { type: MSG.JUMP, ...target }).catch(() => null);
-  if (r && !r.exact && target.which) view.snack(target.which === 'first' ? 'Scrolled to the top of the chat.' : 'Scrolled to the end of the chat.');
+  if (!r) return;
+  if (r.unmounted && target.index != null) {
+    view.snack(`Message #${target.index + 1} is no longer mounted in the page — scrolled toward that region.`);
+  } else if (!r.exact && target.which) {
+    view.snack(target.which === 'first' ? 'Scrolled to the top of the chat.' : 'Scrolled to the end of the chat.');
+  }
 }
 
 async function reportProblem() {
@@ -420,6 +428,13 @@ function bind() {
     const r = await send(state.tabId, { type: MSG.TEACH, role: b.dataset.teach }).catch(e => ({ ok: false, error: e.message }));
     view.snack(r?.ok ? `Learned. This pattern matches ${r.count} message${r.count === 1 ? '' : 's'}.` : (r?.error || 'Teach failed'));
     if (r?.ok) { state.strategy = 'learned'; scan(); }
+  });
+  $('#copyDiag')?.addEventListener('click', async () => {
+    const diag = hasTab() ? await send(state.tabId, { type: MSG.DIAGNOSE }).catch(e => ({ ok: false, error: e.message })) : { ok: false, error: 'No active chat tab' };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(diag, null, 2));
+      view.snack('Copied DOM structure diagnostics (zero chat text).');
+    } catch { view.snack('Clipboard blocked. Click inside the panel and try again.'); }
   });
   $('#forget').addEventListener('click', async () => {
     await send(state.tabId, { type: MSG.FORGET }).catch(() => {});

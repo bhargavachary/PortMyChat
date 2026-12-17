@@ -9,7 +9,7 @@ const $ = s => document.querySelector(s);
 function render(data) {
   const img = url => data.images?.[url] || url;
   const parts = [`<header class="cover"><h1>${esc(data.title)}</h1>
-    <div class="meta">${esc(data.site)} · ${esc(data.url)}</div>
+    <div class="meta">${esc(data.site)}${data.url ? ' · ' + esc(data.url) : ''}${data.coverage ? ' · Coverage: ' + esc(data.coverage) : ''}</div>
     <div class="meta">Exported ${esc(data.exported)} · ${esc(data.scope)}</div></header>`];
   for (const m of data.messages) {
     const attachments = m.media.filter(x => !data.images?.[x.url] || !m.text.includes(x.url));

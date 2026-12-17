@@ -1,6 +1,6 @@
 // Shared by the service worker, the content scripts and the panel. Classic script: defines one global.
 globalThis.PMC_PROTOCOL = Object.freeze({
-  VERSION: '1.1.0-alpha.3',
+  VERSION: '1.2.0-beta.1',
   MSG: Object.freeze({
     TOGGLE: 'pmc:toggle',
     PING: 'pmc:ping',

@@ -5,7 +5,7 @@ import { safeName } from './util.js';
 const PREFS_KEY = 'pmc_prefs';
 const STASH_KEY = 'pmc_stash';
 const LEARNED_PREFIX = 'pmc_learned_';
-export const PREFS_VERSION = 3;
+export const PREFS_VERSION = 4;
 
 export const DEFAULT_HANDOFF =
   'The following is context exported from an earlier conversation on {site} ("{title}"). ' +
@@ -20,6 +20,7 @@ export const LOAD_SPEEDS = Object.freeze({
 
 export const DEFAULT_PREFS = Object.freeze({
   v: PREFS_VERSION,
+  theme: 'system',                // system | light | dark
   mode: 'simple',                 // simple | advanced
   format: 'pack',                 // pack | md | txt | json | pdf
   content: 'text',                // text | textmedia | media | code | links
@@ -42,7 +43,7 @@ export const DEFAULT_PREFS = Object.freeze({
 });
 
 const ENUMS = {
-  mode: ['simple', 'advanced'], format: ['pack', 'md', 'txt', 'json', 'pdf'],
+  theme: ['system', 'light', 'dark'], mode: ['simple', 'advanced'], format: ['pack', 'md', 'txt', 'json', 'pdf'],
   content: ['text', 'textmedia', 'media', 'code', 'links'], sender: ['all', 'user', 'assistant'],
   lastUnit: ['turns', 'messages'], loadSpeed: Object.keys(LOAD_SPEEDS)
 };

@@ -34,8 +34,11 @@
         for (const d of divs) if (d.el.compareDocumentPosition(scope) & Node.DOCUMENT_POSITION_FOLLOWING) last = d;
         if (last) { stamp = { iso: last.iso, raw: last.raw }; approx = true; }
       }
+      const turnHost = el.closest('[data-transcript-key],[data-testid^="conversation-turn-"],[data-chatgpt-search-unit-key]');
+      const turnId = turnHost ? (turnHost.getAttribute('data-transcript-key') || turnHost.getAttribute('data-testid') || turnHost.getAttribute('data-chatgpt-search-unit-key') || '') : (scope.getAttribute('data-message-id') || '');
       const idKey = scope.getAttribute('data-chatgpt-search-unit-key') || scope.getAttribute('data-transcript-key') || scope.getAttribute('data-message-id') || scope.getAttribute('aria-label') || '';
       const msg = {
+        turnId,
         role, text, media,
         time: stamp ? stamp.iso : null, timeText: stamp ? stamp.raw : '', timeApprox: approx,
         key: `${idKey}|${role}|${hash(text.slice(0, 400))}`,
@@ -43,7 +46,8 @@
       };
       msg.parts.push(msg.key);
       const prev = out[out.length - 1];
-      if (opts.merge && prev && prev.role === role) mergeInto(prev, msg);
+      const sameTurn = prev && (!prev.turnId || !msg.turnId || prev.turnId === msg.turnId);
+      if (opts.merge && prev && prev.role === role && sameTurn) mergeInto(prev, msg);
       else { out.push(msg); els?.push(el); }
     }
     return out;
@@ -61,7 +65,8 @@
     const out = [];
     for (const m of list) {
       const prev = out[out.length - 1];
-      if (prev && prev.role === m.role) mergeInto(prev, m);
+      const sameTurn = prev && (!prev.turnId || !m.turnId || prev.turnId === m.turnId);
+      if (prev && prev.role === m.role && sameTurn) mergeInto(prev, m);
       else out.push({ ...m, media: [...m.media], parts: [...m.parts] });
     }
     return out;

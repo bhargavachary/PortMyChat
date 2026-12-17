@@ -49,23 +49,31 @@
     }
   ];
 
+  const isChrome = el => Boolean(!el || el.closest('nav,aside,header,footer,form,[role="navigation"],[role="dialog"]'));
+
+  /**
+   * Ignore hidden duplicate threads (measurement copies, display:none branches, aria-hidden) while
+   * respecting CSS visibility:visible overrides inside visibility:hidden ancestors.
+   */
   function isHiddenCopy(el) {
+    if (!el || !el.isConnected) return true;
     if (el.closest('[hidden],[aria-hidden="true"],[inert]')) return true;
     try {
+      if (getComputedStyle(el).visibility === 'hidden') return true;
       for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
-        const st = getComputedStyle(p);
-        if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return true;
+        if (getComputedStyle(p).display === 'none') return true;
       }
     } catch { /* ignore style read errors */ }
     return false;
   }
 
-  function normalize(raw) {
+  function normalize(raw, allowChrome = false) {
     const seen = new Map();
     for (const i of raw) {
       if (!i || !i.el || !i.el.isConnected || seen.has(i.el)) continue;
       if (!(i.el.textContent || '').trim() && !i.el.querySelector('img')) continue;
       if (isHiddenCopy(i.el)) continue;
+      if (!allowChrome && isChrome(i.el)) continue;
       seen.set(i.el, i);
     }
     const keep = new Set(topLevel([...seen.keys()]));
@@ -81,7 +89,7 @@
   function evaluate() {
     return STRATEGIES.map(s => {
       let items = [];
-      try { items = normalize(s.run()); } catch { items = []; }
+      try { items = normalize(s.run(), s.id === 'learned'); } catch { items = []; }
       const users = items.reduce((n, i) => n + (i.role === 'user'), 0);
       return { id: s.id, label: s.label, hint: s.hint, items, count: items.length, users, ais: items.length - users };
     });
@@ -102,10 +110,10 @@
 
   function runOne(id) {
     const s = STRATEGIES.find(x => x.id === id);
-    try { return s ? normalize(s.run()) : []; } catch { return []; }
+    try { return s ? normalize(s.run(), s.id === 'learned') : []; } catch { return []; }
   }
 
   const summary = results => results.map(({ id, label, hint, count, users, ais }) => ({ id, label, hint, count, users, ais }));
 
-  P.detect = Object.freeze({ evaluate, choose, runOne, summary, normalize, isHiddenCopy, STRATEGY_IDS: STRATEGIES.map(s => s.id) });
+  P.detect = Object.freeze({ evaluate, choose, runOne, summary, normalize, isHiddenCopy, isChrome, STRATEGY_IDS: STRATEGIES.map(s => s.id) });
 })();

@@ -155,7 +155,7 @@ test('Load full chat: captures everything, then a checkpoint stops it when nobod
   assert.equal(full.count, 3);
   assert.equal(full.stoppedAtCheckpoint, false);
   const after = await scan(page);
-  assert.equal(after.coverage, 'complete', 'beginning reached → whole chat');
+  assert.equal(after.coverage, 'confirmed_complete', 'beginning reached → whole chat');
   assert.equal(full.topReached, true);
 
   // Force a checkpoint immediately and give no answer → stops and keeps what it captured.

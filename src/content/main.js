@@ -149,8 +149,13 @@
       cacheAt = P.cache.at;
     }
 
-    const coverage = fromCache ? (P.cache.complete ? 'complete' : 'partial') : 'visible';
+    let coverage = fromCache ? (P.cache.coverage || (P.cache.complete ? 'confirmed_complete' : 'partial')) : 'visible';
     const warnings = identityStatus === 'verified' ? collectWarnings(site, chosenItems, messages, indices, coverage) : [];
+    if (warnings.some(w => w.code === 'TURN_INDEX_GAP') && coverage !== 'visible') {
+      coverage = 'partial';
+    } else if (coverage === 'confirmed_complete' && warnings.some(w => w.code === 'STREAMING_IN_PROGRESS' || w.code === 'COLLAPSED_OR_ARTIFACT_CONTENT')) {
+      coverage = 'top_reached_unconfirmed';
+    }
     const title = identityStatus === 'verified'
       ? P.extract.title(messages)
       : (P.lastIdentity?.title || 'Previous conversation (stale)');
@@ -181,23 +186,40 @@
       setTimeout(() => { clearInterval(iv); box.remove(); }, 2300);
       return { ok: true, exact: true };
     }
-    const first = (P.lastEls || [])[0] || document.body;
+    const list = P.lastEls || [];
+    const first = list.find(n => n && n.isConnected) || document.body;
     const sc = P.loader.scrollerFor(first);
-    if (which === 'last') sc.scrollTop = sc.scrollHeight; else P.loader.nudgeTop(sc, first.isConnected ? first : null);
+    if (which === 'last') sc.scrollTop = sc.scrollHeight;
+    else if (which === 'first') P.loader.nudgeTop(sc, first !== document.body ? first : null);
+    else {
+      const total = Math.max(1, (list.length || 1) - 1);
+      const ratio = Math.min(1, Math.max(0, (Number(index) || 0) / total));
+      sc.scrollTop = Math.round(ratio * Math.max(0, sc.scrollHeight - sc.clientHeight));
+      return { ok: true, exact: false, unmounted: true, index };
+    }
     return { ok: true, exact: false };
   }
 
   function diagnose() {
     const attrs = {};
-    for (const el of document.querySelectorAll('main *')) {
+    const hiddenFn = P.detect?.isHiddenCopy;
+    const mains = [...document.querySelectorAll('main,[role="main"]')];
+    const visibleMains = mains.filter(m => !(hiddenFn ? hiddenFn(m) : m.closest('[hidden],[aria-hidden="true"],[inert]'))).length;
+    const root = mains.find(m => !(hiddenFn ? hiddenFn(m) : false)) || document.body;
+    for (const el of (root ? root.querySelectorAll('*') : [])) {
       for (const a of el.attributes) if (a.name.startsWith('data-') || a.name === 'role') attrs[a.name] = (attrs[a.name] || 0) + 1;
     }
+    const firstEl = (P.lastEls || []).find(n => n && n.isConnected) || root || document.body;
+    const sc = P.loader?.scrollerFor ? P.loader.scrollerFor(firstEl) : null;
+    const evals = P.detect.evaluate();
     return {
       ok: true, version: VERSION, site: P.sites.current().id, host: location.hostname,
       browser: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] || 'unknown',
-      strategies: P.detect.summary(P.detect.evaluate()).map(s => `${s.id}:${s.count}(${s.users}u/${s.ais}a)`),
+      visibleMains,
+      strategies: evals.map(s => ({ id: s.id, visible: s.count, users: s.users, ais: s.ais })),
+      scroller: sc ? { scrollHeight: sc.scrollHeight, clientHeight: sc.clientHeight, scrollTop: sc.scrollTop } : null,
       articles: document.querySelectorAll('article').length,
-      topAttributes: Object.entries(attrs).sort((a, b) => b[1] - a[1]).slice(0, 25)
+      topAttributes: Object.entries(attrs).sort((a, b) => b[1] - a[1]).slice(0, 30)
     };
   }
 
