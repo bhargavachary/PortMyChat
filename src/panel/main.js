@@ -272,7 +272,7 @@ async function downloadExport() {
   const { chat: c, redaction } = effectiveBundle();
   const items = rawItems.map(x => (redaction.applied ? { ...x, name: redactText(x.name || '', { stripUrls: true }).text } : x));
 
-  if (state.prefs.format === 'pdf') return printPdf(items, c, selected);
+  if (state.prefs.format === 'pdf') return printPdf(items, c, selected, redaction);
 
   const { ext, mime } = FORMATS[state.prefs.format];
   const base = baseName(c);
@@ -286,7 +286,7 @@ async function downloadExport() {
   const chatFile = { name: `chat.${ext}`, text: build(c, selected, outputOptions(c, redaction, { mediaMap: gathered.map })), mime };
   const info = {
     source: c.site, title: c.title, exported: new Date().toISOString(), version: VERSION,
-    scope: outputOptions(c, redaction).scope, coverage: c.coverage, format: state.prefs.format,
+    scope: outputOptions(c, redaction, { selected }).scope, coverage: c.coverage, format: state.prefs.format,
     messages: selected.length, redactionApplied: redaction.applied, sourceUrlIncluded: false
   };
   if (state.prefs.zipMedia) await saveZip(base, chatFile, gathered, info);
@@ -296,14 +296,13 @@ async function downloadExport() {
     (gathered.failed.length ? ` (${gathered.failed.length} couldn’t be fetched; listed in info.json)` : ''), 5000);
 }
 
-async function printPdf(items, c, selected = [...state.selected]) {
+async function printPdf(items, c, selected = [...state.selected], redaction = effectiveBundle().redaction) {
   if (!(await verifyLiveIdentityBeforeAction())) return;
   view.progress(true);
   const gathered = items.length ? await gatherMedia(state.tabId, items.filter(x => x.type === 'image')) : { files: [] };
   const rawImages = await mediaAsDataUrls(gathered);
   view.progress(false);
   const who = r => (r === 'user' ? 'You' : c.site);
-  const { redaction } = effectiveBundle();
   const images = { ...rawImages };
   if (redaction.applied) {
     for (const [k, v] of Object.entries(rawImages)) {
@@ -313,7 +312,7 @@ async function printPdf(items, c, selected = [...state.selected]) {
   }
   const job = {
     title: c.title, site: c.site, url: '', exported: new Date().toLocaleString(),
-    scope: outputOptions(c, redaction).scope, coverage: c.coverage || 'visible', images,
+    scope: outputOptions(c, redaction, { selected }).scope, coverage: c.coverage || 'visible', images,
     messages: selected.map(i => {
       const m = c.messages[i];
       return {

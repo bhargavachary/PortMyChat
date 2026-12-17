@@ -105,7 +105,7 @@
       };
       P.lastIdentity = rec;
       P.knownThreads.set(path, rec);
-      if (P.navAwayPaths?.has(path)) P.sawNavAwayFrom = null;
+      P.navAwayPaths?.delete(path);
     }
 
     return { identityStatus, identityReason, indices: uniqIndices };

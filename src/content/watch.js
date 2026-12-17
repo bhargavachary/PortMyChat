@@ -105,6 +105,7 @@
     const op = history.pushState, orp = history.replaceState;
     history.pushState = function (...args) { const r = op.apply(this, args); trackNav(); return r; };
     history.replaceState = function (...args) { const r = orp.apply(this, args); trackNav(); return r; };
+    addEventListener('popstate', trackNav);
   }
 
   P.watch = Object.freeze({ start, stop, signature });
