@@ -45,6 +45,7 @@
         </select>
       </div>
       <label class="switch-row"><span><span class="lbl">Timestamps</span><span class="supporting block">Exact where the site shows them; “≈” when taken from the date divider above a message.</span></span><input type="checkbox" class="switch" data-pref="withTime"></label>
+      <label class="switch-row"><span><span class="lbl">Redact secrets &amp; PII by default</span><span class="supporting block">Masks API keys, tokens, private keys, emails, and phone numbers in preview, clipboard, exports, print, and stash. Text/code only; image and file binaries are not redacted.</span></span><input type="checkbox" class="switch" data-pref="redact"></label>
       <label class="switch-row"><span><span class="lbl">Media as one ZIP</span><span class="supporting block">Chat file, a media folder and info.json in a single download. Off: separate files in a folder.</span></span><input type="checkbox" class="switch" data-pref="zipMedia"></label>
       <label class="switch-row"><span class="lbl">Hand-off note at the top of exports</span><input type="checkbox" class="switch" data-pref="handoff"></label>
       <div class="field wide">
@@ -67,7 +68,6 @@
         <button data-v="normal"><b>Normal</b><span>Balanced. Waits for each part of the chat to finish loading.</span></button>
         <button data-v="thorough"><b>Thorough</b><span>Slow scrolling in small steps with long waits. Use for very long chats or slow connections.</span></button>
       </div>
-      <label class="switch-row"><span><span class="lbl">Exact loading on ChatGPT</span><span class="supporting block">Reads the whole chat from ChatGPT’s own data with your existing sign-in, so nothing is missed and no scrolling is needed. It stays in your browser. If it fails, PortMyChat scrolls instead.</span></span><input type="checkbox" class="switch" data-pref="siteData"></label>
       <label class="switch-row"><span><span class="lbl">Open “Show more” on long messages</span><span class="supporting block">So the full text of collapsed messages is captured.</span></span><input type="checkbox" class="switch" data-pref="expandShowMore"></label>
       <label class="switch-row"><span><span class="lbl">Include thinking &amp; tool steps</span><span class="supporting block">Reasoning summaries and tool calls some assistants show. Off keeps exports clean.</span></span><input type="checkbox" class="switch" data-pref="thinking"></label>
       <div class="row">

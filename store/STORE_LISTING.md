@@ -1,53 +1,23 @@
-# Chrome Web Store listing: PortMyChat 1.0.0
+# PortMyChat — Chrome Web Store Listing
 
-## Basics
-- **Name:** PortMyChat
-- **Summary (≤132 chars):** Move AI chats between ChatGPT, Claude and Gemini. Export all or part of a thread with media and timestamps. 100% local.
-- **Category:** Productivity → Tools
-- **Language:** English
-- **Homepage / support:** https://github.com/bhargavachary/PortMyChat
-- **Privacy policy URL:** a public copy of PRIVACY.md (GitHub file URL or a page on your site)
+## Summary (132 chars max)
+Move AI chats between ChatGPT, Claude, and Gemini. Export any turn range with redaction, media ZIP, PDF, and local stash.
 
 ## Description
-Switching AI assistants shouldn't mean starting over. PortMyChat turns any ChatGPT, Claude or Gemini conversation into clean, portable context you can paste into another chat.
+PortMyChat moves conversations between ChatGPT, Claude, Gemini, and other AI chat sites — 100% locally in your browser.
 
-• Floating panel on any page: click the icon, export, close. One per tab.
-• Export the whole chat, the last 10/20/50/100 exchanges, a range, keyword matches, a date range or picked messages
-• Only your prompts, only the AI's replies, or both
-• Chat, chat + media, media only, code only, or links only
-• Context pack (XML), Markdown, Plain text or JSON, with timestamps
-• Load full chat captures very long threads completely (on ChatGPT it reads the exact chat data directly, no scrolling)
-• Chat + media as one tidy ZIP, or a clean PDF
-• Load speed (Fast / Normal / Thorough) and an honest "whole chat" check
-• Simple view for everyone, Advanced for power users, and a settings page
-• Stash an export and insert it straight into another AI's chat box
-• Five independent detection methods, so it keeps working when sites change. "Teach it" covers any other AI site.
+- **Simple by default, powerful when needed:** Open a floating per-tab overlay, capture the active chat, filter by recent exchanges, keywords, range, dates, or manual ticks, and copy or export.
+- **Default redaction & `pmc.v1` JSON:** Masks API keys, JWTs, bearer tokens, private keys, emails, and phone numbers across preview, clipboard, exports, print, and stash.
+- **Long chats & honest status:** Scrolls visible pages cleanly with Fast / Normal / Thorough pacing, progress, Stop, checkpoints, and coverage labels.
+- **Formats & explicit stash:** Context pack, Markdown, plain text, `pmc.v1` JSON, print-to-PDF, organized media ZIP (`media/` + `info.json`), explicit local stash, and draft-preserving composer insertion.
 
-Private by design: no access to any site until you click, no servers, no tracking, and everything stays in your browser.
+## Single Purpose
+Capture the visible AI chat conversation on the active tab into portable redacted text or files, and optionally insert a stashed pack into another chat composer.
 
-Free and open source (MIT): https://github.com/bhargavachary/PortMyChat
-Kept minimal on purpose. Fixes come first; new features may take time.
-
-## Single purpose (required field)
-Export the AI chat conversation on the current page into portable text or files, and insert saved exports into another chat.
-
-## Permission justifications
-- **activeTab:** read the chat on the current tab only after the user clicks the toolbar icon or presses the shortcut. On ChatGPT, pressing Load full chat also reads that open chat from chatgpt.com itself, with the session already in the tab (no other site, nothing stored; can be turned off).
-- **scripting:** inject the export panel and reader into that tab on click.
-- **storage:** save the user's settings, taught detection patterns and up to 10 stashed exports locally.
-- **downloads:** save exports and the chat's images or files to the user's Downloads folder when they press Download.
-- **Host permissions:** none at install.
-- **Optional host permissions (https/http):** requested at runtime, only for the specific site hosting images the user chose to include in an export (to save them into the ZIP or PDF). Can be revoked in Settings.
-- **Remote code:** none. All code ships in the package.
-
-## Data usage (privacy practices tab)
-- Collected: **Website content**. Processed only on the user's device, not transmitted.
-- Tick all three certifications: not sold to third parties; not used or transferred for unrelated purposes; not used for creditworthiness or lending.
-
-## Assets
-- Icon 128×128: icons/128.png
-- Screenshots 1280×800: store/screenshot-1.png (more can be added)
-- Optional small promo tile 440×280
-
-## Cost
-One-time $5 developer registration fee.
+## Permission Justifications
+- **activeTab:** Read the visible conversation on the active tab only after the user clicks the toolbar icon or presses the shortcut.
+- **scripting:** Inject the on-demand overlay and visible-DOM capture scripts into the active tab on click.
+- **storage:** Save user settings, taught detection selectors, and up to 10 explicitly stashed exports locally in `chrome.storage.local`.
+- **downloads:** Save exported transcripts, `pmc.v1` JSON, and media ZIP archives to the user's Downloads folder when requested.
+- **optional_host_permissions (`https://*/*`, `http://*/*`):** Requested at runtime only for foreign image hosts when downloading `Chat + media`, `Media only`, or `PDF` exports; revocable in Settings.
+- **Remote code:** None. All code ships inside the extension package.

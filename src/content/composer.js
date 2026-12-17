@@ -1,4 +1,4 @@
-// Insert text into the chat box, and fetch page media (blob:/data:/cookie-protected) for downloading.
+// Insert a stashed export into the current chat's input box, preserving existing draft text and never submitting.
 (() => {
   'use strict';
   const P = globalThis.__PMC__;
@@ -11,20 +11,40 @@
     box.focus();
     if (box.tagName === 'TEXTAREA') {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(box, (box.value ? box.value + '\n\n' : '') + text);
+      const prefix = box.value ? box.value + '\n\n' : '';
+      setter.call(box, prefix + text);
       box.dispatchEvent(new Event('input', { bubbles: true }));
       return { ok: true };
     }
+    const existing = (box.textContent || '').trim();
+    const payload = existing ? `\n\n${text}` : text;
+    try {
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(box);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    } catch { /* ignore selection error */ }
     try {
       const dt = new DataTransfer();
-      dt.setData('text/plain', text);
+      dt.setData('text/plain', payload);
       const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
       box.dispatchEvent(ev);
       if (ev.defaultPrevented) return { ok: true };
     } catch { /* try execCommand */ }
-    return document.execCommand('insertText', false, text)
-      ? { ok: true }
-      : { ok: false, error: 'This site blocked insertion. Use Copy, then paste.' };
+    if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, payload)) {
+      return { ok: true };
+    }
+    if (existing) {
+      box.textContent = (box.textContent || '') + payload;
+    } else {
+      box.textContent = payload;
+    }
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ok: true };
   }
 
   async function fetchDataUrl(url) {

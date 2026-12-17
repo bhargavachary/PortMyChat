@@ -3,6 +3,7 @@ import { $, $$, tokens, debounce, debounceMax } from '../lib/util.js';
 import { send, MSG } from './api.js';
 import { defaultFilter, selectIndexes, parseTerms, describe } from '../lib/select.js';
 import { build, FORMATS, fmtTime } from '../lib/format.js';
+import { redactChat } from '../lib/redact.js';
 import { loadPrefs, savePrefs, onPrefsChanged, loadLimits, exportName, handoffFor, getStash, addStash, removeStash } from '../lib/store.js';
 import { saveText, collectMedia, foreignOrigins, requestMediaAccess, gatherMedia, saveZip, saveLoose, mediaAsDataUrls } from './download.js';
 import { LINKS, LIMITS } from '../lib/config.js';
@@ -10,32 +11,86 @@ import * as view from './view.js';
 
 const { VERSION, PRINT_PATH } = globalThis.PMC_PROTOCOL;
 const params = new URLSearchParams(location.search);
-const standalone = window.parent === window; // opened as its own window, not over a page
-const COVERAGE_NOTE = { complete: ' (whole chat)', partial: ' (partial capture: beginning not confirmed)', visible: ' (messages loaded on the page)' };
+const standalone = window.parent === window;
+const COVERAGE_NOTE = {
+  complete: ' (whole chat)',
+  partial: ' (partial capture: beginning not confirmed)',
+  visible: ' (messages loaded on the page)'
+};
 const SPEED_LABEL = { fast: 'Fast loading', normal: 'Normal loading', thorough: 'Thorough loading' };
 
 const state = {
   tabId: params.get('tab') ? Number(params.get('tab')) : null,
-  url: '', chat: null, prefs: null,
-  strategy: 'auto', filter: defaultFilter(), selected: [],
-  loading: false, listKey: '', printJobs: new Map()
+  url: '',
+  chat: null,
+  redactedChat: null,
+  redaction: { applied: true, counts: {}, totalCount: 0 },
+  chatStale: false,
+  scanSeq: 0,
+  prefs: null,
+  strategy: 'auto',
+  filter: defaultFilter(),
+  selected: [],
+  loading: false,
+  listKey: '',
+  printJobs: new Map()
 };
 
 const siteIdOf = url => (/claude\.ai/.test(url) ? 'claude' : /gemini\.google/.test(url) ? 'gemini' : /chatgpt|openai/.test(url) ? 'chatgpt' : 'other');
 const hasTab = () => state.tabId != null;
-const outputOptions = extra => ({
-  format: state.prefs.format, content: state.filter.content,
-  withTime: state.prefs.withTime, handoff: state.prefs.handoff,
-  handoffText: handoffFor(state.prefs, state.chat),
-  scope: describe(state.filter, state.selected, state.chat.messages.length) + COVERAGE_NOTE[state.chat.coverage || 'visible'],
+
+function effectiveBundle() {
+  const enabled = state.prefs ? state.prefs.redact !== false : true;
+  return redactChat(state.chat, enabled);
+}
+
+function isBlocked() {
+  return !state.chat || state.chatStale || state.chat.identityStatus !== 'verified';
+}
+
+const outputOptions = (chat, redaction, extra) => ({
+  format: state.prefs.format,
+  content: state.filter.content,
+  withTime: state.prefs.withTime,
+  handoff: state.prefs.handoff,
+  handoffText: handoffFor(state.prefs, chat),
+  redaction,
+  version: VERSION,
+  scope: describe(state.filter, state.selected, chat.messages.length) + COVERAGE_NOTE[chat.coverage || 'visible'],
   ...extra
 });
-const exportText = extra => build(state.chat, state.selected, outputOptions(extra));
-const baseName = () => exportName(state.prefs.fileName, { title: state.chat.title, site: state.chat.site });
+
+const exportText = (extra) => {
+  const { chat, redaction } = effectiveBundle();
+  return build(chat, state.selected, outputOptions(chat, redaction, extra));
+};
+
+const baseName = (chat) => exportName(state.prefs.fileName, { title: chat.title, site: chat.site });
 
 function toParent(action) {
   if (standalone) { if (action === 'close') window.close(); return; }
   window.parent.postMessage({ pmc: true, action }, '*');
+}
+
+async function verifyLiveIdentityBeforeAction() {
+  if (isBlocked()) {
+    view.renderIdentityBanner(true, state.chat?.identityReason || 'Conversation changed or stale. Click Rescan active chat.');
+    view.snack('Blocked: capture is stale or does not match the active conversation. Rescan first.');
+    return false;
+  }
+  if (hasTab() && chrome.tabs?.get) {
+    try {
+      const tab = await chrome.tabs.get(state.tabId);
+      const tabPath = tab?.url ? new URL(tab.url).origin + new URL(tab.url).pathname : '';
+      if (tabPath && state.chat?.url && tabPath !== state.chat.url) {
+        state.chatStale = true;
+        view.renderIdentityBanner(true, 'Active tab switched to another conversation. Rescanning before copy or export.');
+        void scan({ live: true });
+        return false;
+      }
+    } catch { /* ignore if tabs API unavailable in test harness */ }
+  }
+  return true;
 }
 
 // ───────── reading the chat ─────────
@@ -51,67 +106,98 @@ async function start() {
   await scan();
 }
 
-/** `live` = the page changed: one quick attempt, and keep the user's picks if it is still the same chat. */
-async function scan({ quiet = false, live = false } = {}) {
+async function scan({ quiet = false, live = false, retryCount = 0 } = {}) {
   if (!hasTab()) return;
+  const seq = ++state.scanSeq;
   if (!quiet && !live) view.progress(true);
   let res = null, error = '';
-  for (let attempt = 0; attempt < (live ? 1 : 4); attempt++) {
+  const maxAttempts = live ? 1 : 4;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try { res = await send(state.tabId, { type: MSG.SCAN, strategy: state.strategy, opts: { thinking: state.prefs.thinking } }); error = ''; }
     catch (e) { res = null; error = e.message; }
+    if (seq !== state.scanSeq) return; // Superseded by newer sidebar switch
     if (res?.messages?.length) break;
-    await new Promise(r => setTimeout(r, 700));
+    if (attempt < maxAttempts - 1) await new Promise(r => setTimeout(r, 700));
   }
+  if (seq !== state.scanSeq) return;
   view.progress(false);
+
   if (!res?.ok) {
     state.chat = null;
+    state.chatStale = false;
+    view.renderIdentityBanner(false);
     view.showEmpty('Can’t read this page', /Cannot access|permission/i.test(error)
       ? 'Chrome needs a fresh click: close this panel and click the PortMyChat icon again.'
       : 'Reload the tab, then click the PortMyChat icon again.');
     return;
   }
+
   const prev = state.chat;
   state.chat = res;
+  state.url = res.url || state.url;
+
+  if (res.identityStatus && res.identityStatus !== 'verified') {
+    state.chatStale = true;
+    view.renderSite(res.site);
+    view.showChat();
+    view.renderIdentityBanner(true, res.identityReason);
+    view.renderWarnings([]);
+    view.renderStats({ count: 0, total: res.messages.length, tokens: 0, media: 0 }, LIMITS.largeTokenWarning, true);
+    if (live && res.identityStatus === 'stale' && retryCount < 3) {
+      setTimeout(() => { if (seq === state.scanSeq) void scan({ quiet: true, live: true, retryCount: retryCount + 1 }); }, 350);
+    }
+    return;
+  }
+
+  state.chatStale = false;
+  view.renderIdentityBanner(false);
   const sameChat = live && prev && prev.url === res.url && prev.messages[0]?.key === res.messages[0]?.key;
   view.renderSite(res.site);
   view.renderDetection(res, state.strategy);
+  view.renderWarnings(res.warnings || []);
+
   if (!res.messages.length) {
     view.showDetectOnly('No chat found here', 'Open a conversation and wait for it to load, then press ⟳. On other AI sites, turn on advanced options (the sliders icon) and use “Teach it”. Your stash still works on any page.');
     return;
   }
+
   view.showChat();
   if (!sameChat) {
     if (state.filter.scope === 'picked') state.filter.scope = 'all';
     state.filter.picked = new Set();
+    state.listKey = '';
   }
   view.setOn('#scope', state.filter.scope);
   view.showPanel(state.filter.scope);
   refresh();
 }
 
-// ───────── selection → output ─────────
 function refresh() {
-  const chat = state.chat;
-  if (!chat || !chat.messages.length) return;
-  state.selected = selectIndexes(chat.messages, state.filter);
+  if (!state.chat?.messages.length) return;
+  const { chat: redacted, redaction } = effectiveBundle();
+  state.redactedChat = redacted;
+  state.redaction = redaction;
+  view.renderRedaction(redaction, state.filter.content);
 
-  const highlight = state.filter.scope === 'keywords' ? parseTerms(state.filter.keywords).inc : [];
-  const tail = chat.messages[chat.messages.length - 1];
-  const key = `${chat.url}|${chat.messages.length}|${tail.text.length}|${tail.media.length}|${chat.cacheAt || ''}|${highlight.join(',')}`;
-  if (key !== state.listKey) { view.renderList(chat.messages, highlight); state.listKey = key; }
+  state.selected = selectIndexes(redacted.messages, state.filter);
+  const highlight = state.filter.scope === 'keywords' ? parseTerms(state.filter.keywords).include : [];
+  const tail = redacted.messages[redacted.messages.length - 1];
+  const key = `${redacted.url}|${redacted.messages.length}|${tail.text.length}|${tail.media.length}|${redacted.cacheAt || ''}|${highlight.join(',')}|${redaction.applied}`;
+  if (key !== state.listKey) { view.renderList(redacted.messages, highlight); state.listKey = key; }
   view.updateList(new Set(state.selected));
 
   const out = exportText();
-  if ($('#previewBox').open) $('#preview').value = out.length > LIMITS.previewChars ? out.slice(0, LIMITS.previewChars) + '\n\n… (preview shortened; Copy and Download include everything)' : out;
-  const media = state.selected.reduce((a, i) => a + chat.messages[i].media.length, 0);
-  view.renderStats({ count: state.selected.length, total: chat.messages.length, tokens: tokens(out), media }, LIMITS.largeTokenWarning);
+  if ($('#previewBox').open) {
+    $('#preview').value = out.length > LIMITS.previewChars ? out.slice(0, LIMITS.previewChars) + '\n\n… (preview shortened; Copy and Download include everything)' : out;
+  }
+  const media = state.selected.reduce((a, i) => a + redacted.messages[i].media.length, 0);
+  view.renderStats({ count: state.selected.length, total: redacted.messages.length, tokens: tokens(out), media }, LIMITS.largeTokenWarning, isBlocked());
   view.setFormatLabels(state.prefs.format);
 }
 const refreshSoon = debounce(refresh, 120);
 
 function persist() { savePrefs(state.prefs); }
 
-/** Apply preferences to the UI (on open, and whenever the settings page changes them). */
 function applyPrefs() {
   const p = state.prefs;
   Object.assign(state.filter, { content: p.content, sender: p.sender, pair: p.pair, lastN: p.lastN, lastUnit: p.lastUnit });
@@ -126,6 +212,7 @@ function applyPrefs() {
   $('#lastN').value = p.lastN;
   $('#optTime').checked = p.withTime;
   $('#optHandoff').checked = p.handoff;
+  $('#optRedact').checked = p.redact !== false;
   $('#pair').checked = p.pair;
   $('#speedNote').textContent = SPEED_LABEL[p.loadSpeed] || '';
   $('#speedNote').title = 'Change in Settings → Loading';
@@ -133,35 +220,43 @@ function applyPrefs() {
 
 // ───────── actions ─────────
 async function copyExport() {
+  if (!(await verifyLiveIdentityBeforeAction())) return;
   try {
     const text = exportText(state.prefs.format === 'pdf' ? { format: 'md' } : {});
     await navigator.clipboard.writeText(text);
-    await stash(text);
-    view.snack('Copied. Also saved to your stash.');
+    view.snack('Copied to clipboard.');
   } catch { view.snack('Copy was blocked. Click inside the panel and try again.'); }
 }
 
-async function stash(text = exportText()) {
-  const c = state.chat;
-  await addStash({ site: c.site, title: c.title, scope: describe(state.filter, state.selected, c.messages.length), tokens: tokens(text), text });
+async function stash() {
+  if (!(await verifyLiveIdentityBeforeAction())) return false;
+  const { chat, redaction } = effectiveBundle();
+  const text = build(chat, state.selected, outputOptions(chat, redaction));
+  await addStash({
+    site: chat.site,
+    title: chat.title,
+    scope: describe(state.filter, state.selected, chat.messages.length),
+    tokens: tokens(text),
+    text
+  });
   renderStash();
+  return true;
 }
 
-/** Media is needed for "Chat + media", "Media only" and PDFs (images go into the document). */
 function wantsMedia() {
   return state.filter.content === 'textmedia' || state.filter.content === 'media' || state.prefs.format === 'pdf';
 }
 
 async function downloadExport() {
-  const c = state.chat;
+  if (!(await verifyLiveIdentityBeforeAction())) return;
+  const { chat: c, redaction } = effectiveBundle();
   const items = wantsMedia() ? collectMedia(c.messages, state.selected) : [];
-  // Must come first: Chrome only shows the permission prompt during the click.
   if (items.length) await requestMediaAccess(foreignOrigins(items, c.url));
 
-  if (state.prefs.format === 'pdf') return printPdf(items);
+  if (state.prefs.format === 'pdf') return printPdf(items, c);
 
   const { ext, mime } = FORMATS[state.prefs.format];
-  const base = baseName();
+  const base = baseName(c);
   if (!items.length) {
     await saveText(exportText(), `PortMyChat/${base}.${ext}`, mime);
     view.snack(`Saved to Downloads/PortMyChat/${base}.${ext}`);
@@ -169,9 +264,12 @@ async function downloadExport() {
   }
   const gathered = await gatherMedia(state.tabId, items, (k, n) => view.progress(true, Math.round((100 * k) / Math.max(1, n))));
   view.progress(false);
-  const chatFile = { name: `chat.${ext}`, text: exportText({ mediaMap: gathered.map }), mime };
-  const info = { source: c.site, title: c.title, url: c.url, exported: new Date().toISOString(), version: VERSION,
-    scope: outputOptions().scope, coverage: c.coverage, format: state.prefs.format, messages: state.selected.length };
+  const chatFile = { name: `chat.${ext}`, text: build(c, state.selected, outputOptions(c, redaction, { mediaMap: gathered.map })), mime };
+  const info = {
+    source: c.site, title: c.title, exported: new Date().toISOString(), version: VERSION,
+    scope: outputOptions(c, redaction).scope, coverage: c.coverage, format: state.prefs.format,
+    messages: state.selected.length, redactionApplied: redaction.applied, sourceUrlIncluded: false
+  };
   if (state.prefs.zipMedia) await saveZip(base, chatFile, gathered, info);
   else await saveLoose(base, chatFile, gathered);
   const where = state.prefs.zipMedia ? `Downloads/PortMyChat/${base}.zip` : `Downloads/PortMyChat/${base}/`;
@@ -179,21 +277,24 @@ async function downloadExport() {
     (gathered.failed.length ? ` (${gathered.failed.length} couldn’t be fetched; listed in info.json)` : ''), 5000);
 }
 
-/** PDF: render in a print tab and open Chrome's "Save as PDF". The tab asks this panel for the content. */
-async function printPdf(items) {
-  const c = state.chat;
+async function printPdf(items, c) {
+  if (!(await verifyLiveIdentityBeforeAction())) return;
   view.progress(true);
   const gathered = items.length ? await gatherMedia(state.tabId, items.filter(x => x.type === 'image')) : { files: [] };
   const images = await mediaAsDataUrls(gathered);
   view.progress(false);
   const who = r => (r === 'user' ? 'You' : c.site);
+  const { redaction } = effectiveBundle();
   const job = {
-    title: c.title, site: c.site, url: c.url, exported: new Date().toLocaleString(),
-    scope: outputOptions().scope, images,
+    title: c.title, site: c.site, url: '', exported: new Date().toLocaleString(),
+    scope: outputOptions(c, redaction).scope, images,
     messages: state.selected.map(i => {
       const m = c.messages[i];
-      return { n: i + 1, role: m.role, who: who(m.role), when: state.prefs.withTime && m.time ? fmtTime(m.time, m.timeApprox) : '',
-        text: m.text, media: m.media };
+      return {
+        n: i + 1, role: m.role, who: who(m.role),
+        when: state.prefs.withTime && m.time ? fmtTime(m.time, m.timeApprox) : '',
+        text: m.text, media: m.media
+      };
     })
   };
   const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -209,12 +310,12 @@ async function loadFullChat() {
   view.loadButton('Stop');
   view.progress(true);
   try {
-    const r = await send(state.tabId, { type: MSG.LOAD, strategy: state.strategy, opts: { thinking: state.prefs.thinking },
-      expand: state.prefs.expandShowMore, siteData: state.prefs.siteData, limits: loadLimits(state.prefs) });
-    const how = r?.method === 'site' ? 'Whole chat read exactly' : r?.stoppedAtCheckpoint ? 'Stopped at the checkpoint' : r?.aborted ? 'Stopped' : r?.complete ? 'Whole chat captured' : 'Captured, but the beginning wasn’t confirmed';
-    view.snack(r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Could not load the full chat'), 4500);
-  } catch (e) {
-    view.snack('Loading stopped: ' + e.message);
+    const r = await send(state.tabId, {
+      type: MSG.LOAD, strategy: state.strategy, opts: { thinking: state.prefs.thinking },
+      expand: state.prefs.expandShowMore, limits: loadLimits(state.prefs)
+    });
+    const how = r?.stoppedAtCheckpoint ? 'Stopped at the checkpoint' : r?.aborted ? 'Stopped' : r?.complete ? 'Whole chat captured' : 'Captured, but the beginning wasn’t confirmed';
+    view.snack(r?.ok ? `${how}: ${r.count} messages in ${r.seconds}s` : (r?.error || 'Couldn’t scroll the chat'), 4500);
   } finally {
     state.loading = false;
     view.checkpoint(null);
@@ -244,29 +345,27 @@ async function stashAction(btn) {
   const id = +btn.closest('.stash-item').dataset.id;
   const item = (await getStash()).find(s => s.id === id);
   if (!item) return;
-  switch (btn.dataset.act) {
-    case 'copy': await navigator.clipboard.writeText(item.text).then(() => view.snack('Copied'), () => view.snack('Copy was blocked')); break;
-    case 'del': await removeStash(id); renderStash(); break;
-    case 'insert': {
-      const r = await send(state.tabId, { type: MSG.INSERT, text: item.text }).catch(e => ({ ok: false, error: e.message }));
-      view.snack(r?.ok ? 'Inserted into the chat box. Review it, then send.' : (r?.error || 'Insert failed. Use Copy.'));
-    }
+  const act = btn.dataset.act;
+  if (act === 'del') { await removeStash(id); renderStash(); }
+  if (act === 'copy') { await navigator.clipboard.writeText(item.text); view.snack('Copied from stash'); }
+  if (act === 'insert') {
+    const r = await send(state.tabId, { type: MSG.INSERT, text: item.text }).catch(e => ({ ok: false, error: e.message }));
+    view.snack(r?.ok ? 'Inserted into chat box (not sent).' : (r?.error || 'Could not insert here.'));
   }
 }
 
-// ───────── wiring ─────────
-function choice(sel, onPick) {
-  $(sel).addEventListener('click', e => {
+const num = v => (v === '' ? null : Math.max(1, parseInt(v, 10) || 0));
+function choice(groupSel, apply) {
+  $(groupSel).addEventListener('click', e => {
     const b = e.target.closest('[data-v]');
-    if (!b || b.disabled) return;
-    view.setOn(sel, b.dataset.v);
-    onPick(b.dataset.v);
+    if (!b) return;
+    view.setOn(groupSel, b.dataset.v);
+    apply(b.dataset.v);
   });
 }
-const num = v => (v === '' ? null : Math.max(1, parseInt(v, 10) || 1));
-function setRecent(n, writeInput = true) {
+function setRecent(n, updateInput = true) {
   state.filter.lastN = state.prefs.lastN = n;
-  if (writeInput) $('#lastN').value = n;
+  if (updateInput) $('#lastN').value = n;
   view.setOn('#lastPreset', String(n));
   persist();
 }
@@ -284,17 +383,26 @@ function bind() {
   if (standalone) $('#dock').remove();
 
   $('#rescan').addEventListener('click', () => scan());
+  $('#rescanInline').addEventListener('click', () => scan());
   $('#close').addEventListener('click', () => toParent('close'));
   $('#dock')?.addEventListener('click', () => toParent('dock'));
   $('#settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('#advToggle').addEventListener('click', () => { state.prefs.mode = state.prefs.mode === 'advanced' ? 'simple' : 'advanced'; view.setMode(state.prefs.mode); persist(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !e.target.closest('input,textarea')) toParent('close'); });
 
-  // The page tells us when the chat changes (new message, streaming reply, another chat opened).
-  const onPageChange = debounceMax(() => { if (!state.loading) scan({ live: true }); }, 900, 4000);
+  const onPageChange = debounceMax(() => { if (!state.loading) void scan({ live: true }); }, 900, 4000);
   addEventListener('message', e => {
     if (e.source !== window.parent || e.data?.pmc !== true) return;
-    if (e.data.action === 'changed') onPageChange();
+    if (e.data.action === 'changed') {
+      if (e.data.urlChanged) {
+        state.chatStale = true;
+        state.filter.picked = new Set();
+        view.renderIdentityBanner(true, 'Conversation URL changed — rescanning before copy or export.');
+        if (!state.loading) void scan({ live: true });
+      } else {
+        onPageChange();
+      }
+    }
   });
 
   $('#loadAll').addEventListener('click', loadFullChat);
@@ -338,12 +446,13 @@ function bind() {
   $('#pair').addEventListener('change', e => { state.filter.pair = state.prefs.pair = e.target.checked; persist(); refresh(); });
   $('#optTime').addEventListener('change', e => { state.prefs.withTime = e.target.checked; persist(); refresh(); });
   $('#optHandoff').addEventListener('change', e => { state.prefs.handoff = e.target.checked; persist(); refresh(); });
+  $('#optRedact').addEventListener('change', e => { state.prefs.redact = e.target.checked; persist(); refresh(); });
   $('#previewBox').addEventListener('toggle', () => { if ($('#previewBox').open) refresh(); });
 
   $('#list').addEventListener('click', e => {
     const n = e.target.closest('.num');
     if (!n) return;
-    e.preventDefault(); // don't toggle the checkbox
+    e.preventDefault();
     jump({ index: +n.dataset.jump });
   });
   $('#list').addEventListener('change', e => {
@@ -370,7 +479,7 @@ function bind() {
 
   $('#copy').addEventListener('click', copyExport);
   $('#download').addEventListener('click', () => downloadExport().catch(e => { view.progress(false); view.snack('Download failed: ' + e.message); }));
-  $('#stashBtn').addEventListener('click', async () => { await stash(); view.snack('Saved to stash. Open another chat and press Insert.'); });
+  $('#stashBtn').addEventListener('click', async () => { if (await stash()) view.snack('Saved to stash. Open another chat and press Insert.'); });
   $('#stash').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (b) stashAction(b); });
   $('#report').addEventListener('click', reportProblem);
   for (const b of $$('[data-decide]')) b.addEventListener('click', () => {
@@ -386,13 +495,12 @@ function bind() {
       else if (m.phase === 'capture') { view.progress(true, m.pct); view.loadButton(`Stop · ${m.count}`); }
       return;
     }
-    if (m?.type === MSG.PRINT_READY && state.printJobs.has(m.job)) { // only the panel that opened this print tab answers
+    if (m?.type === MSG.PRINT_READY && state.printJobs.has(m.job)) {
       reply(state.printJobs.get(m.job));
       state.printJobs.delete(m.job);
     }
   });
 
-  // Settings changed on the settings page (or in another tab's panel): follow them.
   onPrefsChanged(p => {
     const speedChanged = p.loadSpeed !== state.prefs.loadSpeed;
     state.prefs = p;
@@ -408,4 +516,3 @@ function bind() {
   bind();
   await start();
 })();
-

@@ -11,7 +11,10 @@ const SCRIPTS = FILES.map(f => readFileSync(join(ROOT, f), 'utf8'));
 export const MAIN_SRC = SCRIPTS[FILES.indexOf('src/content/main.js')];
 
 export function loadPage(fixture, url) {
-  const html = readFileSync(join(ROOT, 'tests/fixtures', fixture), 'utf8');
+  return loadHtml(readFileSync(join(ROOT, 'tests/fixtures', fixture), 'utf8'), url);
+}
+
+export function loadHtml(html, url) {
   const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   const store = {};

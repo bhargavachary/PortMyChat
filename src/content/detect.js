@@ -49,16 +49,15 @@
     }
   ];
 
-  /** Clean a raw result: connected, non-empty, unique, outermost, in page order, every item with a role. */
-  /**
-   * Sites can keep invisible duplicates of the thread (ChatGPT renders a
-   * measurement copy inside a visibility:hidden wrapper). Counting those
-   * doubles messages and points the loader at a box that never scrolls.
-   * visibility is inherited, so one computed-style read covers ancestors.
-   */
   function isHiddenCopy(el) {
     if (el.closest('[hidden],[aria-hidden="true"],[inert]')) return true;
-    try { return getComputedStyle(el).visibility === 'hidden'; } catch { return false; }
+    try {
+      for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
+        const st = getComputedStyle(p);
+        if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return true;
+      }
+    } catch { /* ignore style read errors */ }
+    return false;
   }
 
   function normalize(raw) {
@@ -88,7 +87,6 @@
     });
   }
 
-  /** Prefer the site's own markup when it is as complete as the best generic method; otherwise the best-scoring one. */
   function choose(results, requested) {
     if (requested && requested !== 'auto') {
       const r = results.find(x => x.id === requested);
@@ -102,7 +100,6 @@
     return [...results].sort((a, b) => (b.count * both(b) + (bonus[b.id] || 0)) - (a.count * both(a) + (bonus[a.id] || 0)))[0];
   }
 
-  /** Run one method only: used by "Load full chat" on every scroll step. */
   function runOne(id) {
     const s = STRATEGIES.find(x => x.id === id);
     try { return s ? normalize(s.run()) : []; } catch { return []; }
@@ -110,5 +107,5 @@
 
   const summary = results => results.map(({ id, label, hint, count, users, ais }) => ({ id, label, hint, count, users, ais }));
 
-  P.detect = Object.freeze({ evaluate, choose, runOne, summary, normalize, STRATEGY_IDS: STRATEGIES.map(s => s.id) });
+  P.detect = Object.freeze({ evaluate, choose, runOne, summary, normalize, isHiddenCopy, STRATEGY_IDS: STRATEGIES.map(s => s.id) });
 })();

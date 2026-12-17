@@ -5,7 +5,7 @@ import { safeName } from './util.js';
 const PREFS_KEY = 'pmc_prefs';
 const STASH_KEY = 'pmc_stash';
 const LEARNED_PREFIX = 'pmc_learned_';
-export const PREFS_VERSION = 2;
+export const PREFS_VERSION = 3;
 
 export const DEFAULT_HANDOFF =
   'The following is context exported from an earlier conversation on {site} ("{title}"). ' +
@@ -33,7 +33,7 @@ export const DEFAULT_PREFS = Object.freeze({
   lastUnit: 'turns',              // turns | messages
   loadSpeed: 'normal',            // fast | normal | thorough
   expandShowMore: true,
-  siteData: true,                 // read the whole chat from the site's own data where supported
+  redact: true,                   // mask secrets and PII by default across preview and outputs
   checkpointSeconds: 90,
   checkpointMessages: 500,
   zipMedia: true,
@@ -66,8 +66,16 @@ export function sanitizePrefs(raw) {
 }
 
 export async function loadPrefs() {
-  try { return sanitizePrefs((await chrome.storage.local.get(PREFS_KEY))[PREFS_KEY]); }
-  catch { return sanitizePrefs(null); }
+  try {
+    const stored = (await chrome.storage.local.get(PREFS_KEY))[PREFS_KEY];
+    const clean = sanitizePrefs(stored);
+    if (stored && typeof stored === 'object' && (stored.v !== PREFS_VERSION || Object.keys(stored).some(k => !(k in DEFAULT_PREFS)))) {
+      await chrome.storage.local.set({ [PREFS_KEY]: clean }).catch(() => {});
+    }
+    return clean;
+  } catch {
+    return sanitizePrefs(null);
+  }
 }
 export function savePrefs(p) {
   return chrome.storage.local.set({ [PREFS_KEY]: sanitizePrefs(p) }).catch(() => {});

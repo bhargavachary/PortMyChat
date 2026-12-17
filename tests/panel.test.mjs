@@ -73,7 +73,10 @@ test('formats: markdown, plain text, JSON; timestamps and hand-off can be turned
   assert.equal(json.messages.length, 2);
   assert.equal(json.messages[0].time_approx, true);
   assert.equal(json.messages[1].time, null);
-  assert.equal(json.source, 'ChatGPT');
+  assert.equal(json.schemaVersion, 'pmc.v1');
+  assert.equal(json.source.siteName, 'ChatGPT');
+  assert.equal(json.privacy.sourceUrlIncluded, false);
+  assert.match(json.checksumSha256, /^[a-f0-9]{64}$/);
 });
 
 test('media: local paths replace URLs after download; page-only media is explained', () => {

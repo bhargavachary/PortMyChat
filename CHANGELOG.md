@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0-alpha.1 (2026-12-17) — Milestone A
+- Removed Exact Loading (`sitedata.js` and ChatGPT session/backend API reads); capture uses visible-page DOM only.
+- Added conversation-identity gate and rapid sidebar-switch stale-capture protection (blocking Copy/Export/Stash/Insert until verified).
+- Ported live 2026 ChatGPT selectors + CodeMirror `.cm-line` extraction, Claude shell/multi-paragraph fixes, Gemini `<code-block>`/table checks, default-ON 7-category redaction, and `pmc.v1` JSON with SHA-256 checksum.
+- Made Stash saving explicit (Copy no longer auto-stashes) and made `[contenteditable]` composer insertion preserve existing drafts.
 ## 1.0.0 (2026-12-16)
 First public release.
 

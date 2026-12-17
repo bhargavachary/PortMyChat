@@ -1,4 +1,4 @@
-// HTML → Markdown for a message element. Keeps code, tables, lists, links, math; drops UI chrome.
+// HTML → Markdown for a message element. Keeps code (including CodeMirror & custom code blocks), tables, lists, links, math; drops UI chrome.
 (() => {
   'use strict';
   const P = globalThis.__PMC__;
@@ -6,8 +6,8 @@
 
   const SKIP_TAGS = new Set(['BUTTON', 'SVG', 'STYLE', 'SCRIPT', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'NAV', 'TEMPLATE', 'IFRAME', 'CANVAS', 'MODEL-THOUGHTS']);
   const SKIP_ROLES = new Set(['status', 'toolbar', 'tooltip', 'dialog', 'menu', 'separator']);
-  const HIDDEN_CLASSES = ['sr-only', 'visually-hidden', 'cdk-visually-hidden'];
-  const BLOCKY = new Set(['DIV', 'UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'SECTION', 'ARTICLE', 'BLOCKQUOTE', 'MAIN', 'BODY', 'FIGURE', 'DETAILS']);
+  const HIDDEN_CLASSES = ['sr-only', 'visually-hidden', 'cdk-visually-hidden', 'cm-gutters', 'cm-lineNumbers', 'cm-foldGutter'];
+  const BLOCKY = new Set(['DIV', 'UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'SECTION', 'ARTICLE', 'BLOCKQUOTE', 'MAIN', 'BODY', 'FIGURE', 'DETAILS', 'CODE-BLOCK', 'TABLE-BLOCK']);
   const CODE_MARK = '\u0000C';
 
   function isSkipped(el, opts) {
@@ -17,6 +17,8 @@
     for (const c of HIDDEN_CLASSES) if (el.classList.contains(c)) return true;
     const role = el.getAttribute('role');
     if (role && SKIP_ROLES.has(role)) return true;
+    const tid = el.getAttribute('data-testid') || '';
+    if (tid.includes('copy') && tag !== 'PRE' && tag !== 'CODE') return true;
     if (el.getAttribute('data-markdown-copy') === 'exclude' || el.hasAttribute('data-conversation-role')) return true;
     if ((/^H[1-6]$/.test(tag) || role === 'heading') && isLabelText(el.textContent.trim())) return true;
     if (!opts.thinking) {
@@ -27,21 +29,94 @@
     return false;
   }
 
-  /**
-   * @param {Element} root
-   * @param {{thinking?:boolean, mediaInText?:boolean}} opts
-   */
+  function cleanLang(raw) {
+    const tok = String(raw || '')
+      .replace(/copy\s*code/gi, '')
+      .replace(/\bcopy\b|\bedit\b|\brun\b|\bwrap\b/gi, '')
+      .trim()
+      .split(/\s+/)[0] || '';
+    return /^[a-zA-Z0-9_+#.-]{1,24}$/.test(tok) ? tok.toLowerCase() : '';
+  }
+
+  function langFromEl(el) {
+    if (!el) return '';
+    const cls = el.getAttribute('class') || '';
+    const m = cls.match(/(?:language-|lang-)([\w+#.-]+)/i);
+    if (m?.[1]) return m[1].toLowerCase();
+    const dl = el.getAttribute('data-language');
+    return dl ? cleanLang(dl) : '';
+  }
+
+  function extractCustomLang(el) {
+    const own = langFromEl(el);
+    if (own) return own;
+    const child = el.querySelector('[data-language],[class*="language-"],[class*="lang-"]');
+    const cl = langFromEl(child);
+    if (cl) return cl;
+    const hdr = el.querySelector('.code-block-header,.code-block-decoration,header,[data-testid*="header"]');
+    if (hdr) {
+      const hClone = hdr.cloneNode(true);
+      hClone.querySelectorAll('button,svg').forEach(n => n.remove());
+      const hl = cleanLang(hClone.textContent);
+      if (hl) return hl;
+    }
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('pre,code,.cm-editor,.cm-content,[role="code"],button,svg').forEach(n => n.remove());
+    return cleanLang(clone.textContent);
+  }
+
+  function fence(lang, code) {
+    const body = String(code || '').replace(/^\n+|\n+$/g, '');
+    let f = '```';
+    while (body.includes(f)) f += '`';
+    return `${f}${lang}\n${body}\n${f}`;
+  }
+
+  function isCustomCode(el) {
+    if (el.classList.contains('cm-editor') || el.classList.contains('cm-content')) return true;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'CODE-BLOCK') return true;
+    if (el.hasAttribute('data-code-block')) return true;
+    if ((el.getAttribute('data-testid') || '').includes('code-block')) return true;
+    if (el.getAttribute('role') === 'code') return true;
+    return false;
+  }
+
+  function renderCustomCode(el, ctx) {
+    const cmLines = [...el.querySelectorAll('.cm-line')];
+    if (cmLines.length) {
+      const lang = extractCustomLang(el);
+      const text = cmLines
+        .map(l => (l.textContent || '').replace(/\u200b/g, '').replace(/^\u00a0$/, ''))
+        .join('\n');
+      ctx.codes.push(fence(lang, text));
+      return `\n\n${CODE_MARK}${ctx.codes.length - 1}\u0000\n\n`;
+    }
+    const pre = el.querySelector('pre');
+    if (pre) {
+      const code = pre.querySelector('code') || pre;
+      const lang = langFromEl(code) || langFromEl(pre) || extractCustomLang(el);
+      ctx.codes.push(fence(lang, code.textContent.replace(/\n$/, '')));
+      return `\n\n${CODE_MARK}${ctx.codes.length - 1}\u0000\n\n`;
+    }
+    const roleCode = el.getAttribute('role') === 'code' ? el : el.querySelector('[role="code"]');
+    if (roleCode) {
+      const lang = extractCustomLang(el);
+      ctx.codes.push(fence(lang, roleCode.textContent || ''));
+      return `\n\n${CODE_MARK}${ctx.codes.length - 1}\u0000\n\n`;
+    }
+    return null;
+  }
+
   function toMarkdown(root, opts = {}) {
     const ctx = { codes: [], opts, preCache: new WeakMap() };
     let s = walk(root, ctx);
     s = s.replace(/[ \t]+\n/g, '\n').replace(/\n (?=\S)/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    // Restore code blocks (kept out of whitespace clean-up), indented to match list nesting.
     return s
       .replace(/^([ ]*)\u0000C(\d+)\u0000/gm, (_, ind, i) => ctx.codes[+i].split('\n').map(l => ind + l).join('\n'))
       .replace(/\u0000C(\d+)\u0000/g, (_, i) => ctx.codes[+i]);
   }
 
-  // Only text that actually contains a newline can be affected by white-space: pre*, so style is read lazily.
   function keepsNewlines(el, ctx) {
     if (!el) return false;
     let v = ctx.preCache.get(el);
@@ -71,14 +146,20 @@
     if (el.dataset && el.dataset.math) return el.classList.contains('math-block') ? `\n\n$$${el.dataset.math}$$\n\n` : `$${el.dataset.math}$`;
     if (isSkipped(el, ctx.opts)) return '';
 
+    if (isCustomCode(el)) {
+      const custom = renderCustomCode(el, ctx);
+      if (custom) return custom;
+    }
+
     const kids = () => { let out = ''; for (const n of el.childNodes) out += walk(n, ctx); return out; };
     const wrap = (mark, t = kids().trim()) => (t ? mark + t + mark : '');
 
     switch (tag) {
       case 'PRE': {
         const code = el.querySelector('code') || el;
-        const lang = ((code.className || '').match(/language-([\w+#.-]+)/) || [])[1] || '';
-        ctx.codes.push('```' + lang + '\n' + code.textContent.replace(/\n$/, '') + '\n```');
+        const host = el.closest('code-block,[data-testid*="code-block"],[data-code-block]');
+        const lang = langFromEl(code) || langFromEl(el) || (host ? extractCustomLang(host) : '');
+        ctx.codes.push(fence(lang, code.textContent.replace(/\n$/, '')));
         return `\n\n${CODE_MARK}${ctx.codes.length - 1}\u0000\n\n`;
       }
       case 'CODE': return '`' + el.textContent + '`';
@@ -93,14 +174,20 @@
       case 'A': {
         const t = kids().trim(), href = el.href || '';
         if (!/^https?:/.test(href)) return t;
-        return !t || t === href ? href : `[${t}](${href})`;
+        return t && t !== href ? `[${t}](${href})` : href;
       }
       case 'IMG': {
-        if (ctx.opts.mediaInText === false) return '';
+        if (!ctx.opts.mediaInText) return '';
         const src = el.currentSrc || el.src || '';
-        const w = el.naturalWidth || el.width || 99;
-        if ((w && w < 48) || /favicon/i.test(src)) return '';
-        const alt = (el.getAttribute('alt') || '').trim() || 'image';
+        const altRaw = (el.alt || '').trim();
+        const altLow = altRaw.toLowerCase();
+        const clsLow = (el.className || '').toLowerCase();
+        if (!src || /favicon|s2\/favicons|avatar|profile_pic|gravatar/i.test(src) || /^data:image\/svg\+xml/i.test(src)) return '';
+        if (/avatar|profile|favicon|icon/.test(altLow) || /avatar|icon/.test(clsLow) || altLow === 'user' || altLow === 'chatgpt' || altLow === 'claude' || altLow === 'gemini') return '';
+        const aw = parseInt(el.getAttribute('width') || '0', 10), ah = parseInt(el.getAttribute('height') || '0', 10);
+        const w = el.naturalWidth || el.width || aw || 0, h = el.naturalHeight || el.height || ah || 0;
+        if (w && h && w <= 48 && h <= 48) return '';
+        const alt = altRaw || 'image';
         return /^https?:/.test(src) ? `![${alt}](${src})` : `[Image: ${alt}]`;
       }
       case 'UL': case 'OL': {
@@ -126,7 +213,7 @@
         const line = r => '| ' + r.join(' | ') + ' |';
         return '\n\n' + [line(rows[0]), line(rows[0].map(() => '---')), ...rows.slice(1).map(line)].join('\n') + '\n\n';
       }
-      case 'DIV': case 'SECTION': case 'ARTICLE': case 'FIGURE': case 'DETAILS':
+      case 'DIV': case 'SECTION': case 'ARTICLE': case 'FIGURE': case 'DETAILS': case 'CODE-BLOCK': case 'TABLE-BLOCK':
         return `\n${kids()}\n`;
       default: return kids();
     }

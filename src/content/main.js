@@ -1,48 +1,154 @@
-// Message router between the side panel and this page. Safe to inject more than once.
+// Message router between the overlay panel and the active page. Safe to inject more than once.
 (() => {
   'use strict';
   const P = globalThis.__PMC__;
   const { VERSION, MSG } = globalThis.PMC_PROTOCOL;
-  const { alive } = P.core;
+  const { alive, parseConversationId } = P.core;
+
+  function collectUnitPrefixes(items) {
+    const prefixes = new Set();
+    const indices = [];
+    for (const { el } of items) {
+      const uEl = el.matches('[data-chatgpt-search-unit-key]') ? el : el.closest('[data-chatgpt-search-unit-key]');
+      const uk = uEl?.getAttribute('data-chatgpt-search-unit-key') || '';
+      if (uk) {
+        const parts = uk.split(':');
+        if (parts[0]) prefixes.add(parts[0]);
+        if (parts[1] && /^\d+$/.test(parts[1])) indices.push(Number(parts[1]));
+      }
+      const turnEl = el.matches('[data-testid^="conversation-turn-"]') ? el : el.closest('[data-testid^="conversation-turn-"]');
+      const tid = turnEl?.getAttribute('data-testid') || '';
+      const m = tid.match(/conversation-turn-(\d+)/);
+      if (m) indices.push(Number(m[1]));
+    }
+    return { prefixes, indices };
+  }
+
+  function evaluateIdentity(site, path, conversationId, messages, items) {
+    const { prefixes, indices } = collectUnitPrefixes(items);
+    let identityStatus = 'verified';
+    let identityReason = '';
+
+    if (messages.length > 0) {
+      if (prefixes.size > 1) {
+        identityStatus = 'ambiguous';
+        identityReason = 'Visible messages belong to multiple conversation IDs. Wait for the page to settle and click Rescan.';
+      } else if (conversationId && prefixes.size === 1) {
+        const only = [...prefixes][0];
+        if (only.length >= 8 && only !== conversationId) {
+          identityStatus = 'ambiguous';
+          identityReason = 'Visible messages do not match the active conversation URL. Wait for the new chat to load and click Rescan.';
+        }
+      }
+
+      if (identityStatus === 'verified' && P.lastIdentity && P.lastIdentity.path !== path) {
+        const keysSig = messages.map(m => m.key).join('|');
+        const sameFirst = messages[0]?.key && messages[0].key === P.lastIdentity.firstKey;
+        const samePrefix = prefixes.size === 1 && P.lastIdentity.unitPrefix && [...prefixes][0] === P.lastIdentity.unitPrefix;
+        if (samePrefix || (sameFirst && keysSig === P.lastIdentity.keysSig)) {
+          identityStatus = 'stale';
+          identityReason = 'Switched to a new conversation URL, but the previous chat is still visible. Wait for the new chat to finish rendering and click Rescan.';
+        }
+      }
+    }
+
+    if (identityStatus === 'verified' && messages.length > 0) {
+      P.lastIdentity = {
+        path,
+        conversationId,
+        unitPrefix: prefixes.size === 1 ? [...prefixes][0] : null,
+        firstKey: messages[0]?.key || null,
+        keysSig: messages.map(m => m.key).join('|'),
+        title: P.extract.title(messages)
+      };
+    }
+
+    return { identityStatus, identityReason, indices };
+  }
+
+  function collectWarnings(site, items, messages, indices, coverage) {
+    const warnings = [];
+    const streaming = document.querySelector(
+      'button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="Stop response"],button[aria-label*="Stop streaming"],[data-is-streaming="true"],model-response[aria-busy="true"],.result-streaming'
+    );
+    if (streaming) {
+      warnings.push({ code: 'STREAMING_IN_PROGRESS', message: 'Reply appears to still be streaming; the latest turn may be partial.' });
+    }
+    const collapsedOrArtifact = document.querySelector(
+      'details:not([open]),[aria-expanded="false"][data-testid*="thought"],model-thoughts button[aria-expanded="false"],[data-testid*="artifact"],.artifact-block-cell,immersive-entry-chip,deep-research-confirmation-widget'
+    );
+    if (collapsedOrArtifact) {
+      warnings.push({ code: 'COLLAPSED_OR_ARTIFACT_CONTENT', message: 'Collapsed thinking or interactive artifact/canvas cards detected; unexpanded panels are not included in DOM text.' });
+    }
+    if (indices.length > 1) {
+      for (let i = 1; i < indices.length; i++) {
+        if (indices[i] !== indices[i - 1] + 1) {
+          warnings.push({ code: 'TURN_INDEX_GAP', message: 'Detected a gap in DOM turn indices; use Load full chat to capture unmounted turns.' });
+          break;
+        }
+      }
+    }
+    const mediaTurns = messages.filter(m => (m.media || []).length > 0).length;
+    if (mediaTurns > 0) {
+      warnings.push({ code: 'NON_TEXT_ATTACHMENTS', message: `${mediaTurns} turn(s) include non-text attachments (use Chat + media for ZIP/PDF packaging).` });
+    }
+    if (coverage === 'visible' && document.querySelector('[data-testid*="load-earlier"],[data-testid*="show-more"],[data-test-id*="load-more"],button[aria-label*="Load earlier"]')) {
+      warnings.push({ code: 'SCROLLED_OR_VIRTUALIZED', message: 'Earlier turns may be collapsed above the current viewport.' });
+    }
+    void site; void items;
+    return warnings;
+  }
 
   async function scan({ strategy = 'auto', opts = {} }) {
     await P.teach.loadLearned();
-    if (P.cache && P.cache.path !== location.pathname) P.cache = null; // navigated to another chat
+    const path = location.pathname;
+    if (P.cache && P.cache.path !== path) P.cache = null;
+    const site = P.sites.current();
+    const conversationId = parseConversationId(site.id, path);
+
     const results = P.detect.evaluate();
     const chosen = P.detect.choose(results, strategy);
     P.lastUsed = chosen ? chosen.id : null;
+    const chosenItems = chosen ? chosen.items : [];
     const els = [];
-    let messages = chosen ? P.extract.extract(chosen.items, { mediaInText: true, merge: true, ...opts }, els) : [];
+    let messages = chosen ? P.extract.extract(chosenItems, { mediaInText: true, merge: true, ...opts }, els) : [];
     P.lastEls = els;
+
+    const { identityStatus, identityReason, indices } = evaluateIdentity(site, path, conversationId, messages, chosenItems);
+    if (identityStatus !== 'verified') {
+      P.cache = null;
+    }
+
     let fromCache = false, cacheAt = null;
-    // A full capture stays valid while everything on the page is already in it. It goes stale when a message
-    // appears that it never saw (new message, another chat) or when its last message is still growing.
-    if (P.cache && messages.length && P.cache.source === 'site') {
-      if (!P.sitedata.stillMatches(P.cache, messages)) P.cache = null;
-    } else if (P.cache && messages.length) {
+    if (identityStatus === 'verified' && P.cache && messages.length) {
       const c = P.cache;
       const unseen = messages.some(m => m.parts.some(k => !c.partKeys.has(k)));
       const tail = messages[messages.length - 1];
       const grew = c.lastPart && tail.parts[tail.parts.length - 1] === c.lastPart.key && tail.lastPartLen !== c.lastPart.len;
       if (unseen || grew) P.cache = null;
     }
-    if (P.cache && P.cache.messages.length >= messages.length) {
+    if (identityStatus === 'verified' && P.cache && P.cache.messages.length >= messages.length) {
       messages = P.cache.messages;
       fromCache = true;
       cacheAt = P.cache.at;
     }
-    // How sure are we that this is the whole chat?
+
     const coverage = fromCache ? (P.cache.complete ? 'complete' : 'partial') : 'visible';
-    const site = P.sites.current();
+    const warnings = identityStatus === 'verified' ? collectWarnings(site, chosenItems, messages, indices, coverage) : [];
+    const title = identityStatus === 'verified'
+      ? P.extract.title(messages)
+      : (P.lastIdentity?.title || 'Previous conversation (stale)');
+
     return {
       ok: true, version: VERSION, site: site.name, siteId: site.id,
-      url: location.origin + location.pathname, title: P.extract.title(messages),
+      url: location.origin + path, conversationId, title,
+      capturedAt: new Date().toISOString(),
+      identityStatus, identityReason,
       used: chosen ? chosen.id : null, strategies: P.detect.summary(results),
-      fromCache, cacheAt, coverage, messages
+      fromCache, cacheAt, coverage, warnings, messages
     };
   }
 
-  /** Scroll the page to a message and flash it. From a full capture the element may be gone: go to the top or bottom instead. */
   function jump({ index, which }) {
     const els = P.lastEls || [];
     const i = which === 'first' ? 0 : which === 'last' ? els.length - 1 : index;
@@ -65,7 +171,6 @@
     return { ok: true, exact: false };
   }
 
-  /** Structure-only report for bug reports: no message text, no titles, no ids. */
   function diagnose() {
     const attrs = {};
     for (const el of document.querySelectorAll('main *')) {
@@ -87,17 +192,6 @@
     [MSG.LOAD]: async req => {
       P.loading = true;
       try {
-        // Exact loading first where the site allows it; scrolling is the fallback.
-        if (req.siteData !== false && P.sitedata.supported()) {
-          const t0 = Date.now();
-          const r = await P.sitedata.read();
-          if (r.ok) {
-            P.cache = { source: 'site', path: location.pathname, messages: r.messages, at: new Date().toISOString(), complete: true, topReached: true };
-            return { ok: true, method: 'site', count: r.messages.length, complete: true, seconds: Math.round((Date.now() - t0) / 1000) };
-          }
-          const s = await P.loader.fullLoad(req);
-          return { ...s, method: 'scroll', siteDataError: r.error };
-        }
         return { ...(await P.loader.fullLoad(req)), method: 'scroll' };
       } finally { P.loading = false; }
     },
@@ -119,7 +213,7 @@
     Promise.resolve()
       .then(() => route(msg))
       .then(reply, err => reply({ ok: false, error: String((err && err.message) || err) }));
-    return true; // async reply
+    return true;
   };
   if (alive()) chrome.runtime.onMessage.addListener(P.handler);
 })();

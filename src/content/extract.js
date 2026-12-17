@@ -34,7 +34,7 @@
         for (const d of divs) if (d.el.compareDocumentPosition(scope) & Node.DOCUMENT_POSITION_FOLLOWING) last = d;
         if (last) { stamp = { iso: last.iso, raw: last.raw }; approx = true; }
       }
-      const idKey = scope.getAttribute('data-transcript-key') || scope.getAttribute('data-message-id') || scope.getAttribute('aria-label') || '';
+      const idKey = scope.getAttribute('data-chatgpt-search-unit-key') || scope.getAttribute('data-transcript-key') || scope.getAttribute('data-message-id') || scope.getAttribute('aria-label') || '';
       const msg = {
         role, text, media,
         time: stamp ? stamp.iso : null, timeText: stamp ? stamp.raw : '', timeApprox: approx,

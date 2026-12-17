@@ -91,9 +91,14 @@
 
     for (const img of scope.querySelectorAll('img')) {
       const src = img.currentSrc || img.src;
-      if (!src || SKIP_IMG.test(src)) continue;
-      const w = img.naturalWidth || img.width || 0, h = img.naturalHeight || img.height || 0;
-      if (w && w < 48 && h < 48) continue;
+      const alt = (img.alt || '').toLowerCase();
+      const cls = (img.className || '').toLowerCase();
+      if (!src || SKIP_IMG.test(src) || /^data:image\/svg\+xml/i.test(src)) continue;
+      if (/avatar|profile|favicon|icon/.test(alt) || /avatar|icon/.test(cls) || alt === 'user' || alt === 'chatgpt' || alt === 'claude' || alt === 'gemini') continue;
+      const attrW = parseInt(img.getAttribute('width') || '0', 10);
+      const attrH = parseInt(img.getAttribute('height') || '0', 10);
+      const w = img.naturalWidth || img.width || attrW || 0, h = img.naturalHeight || img.height || attrH || 0;
+      if (w && h && w <= 48 && h <= 48) continue;
       add({ type: 'image', name: (img.alt || '').trim() || fileName(src) || 'image', url: src });
     }
     for (const v of scope.querySelectorAll('video,audio')) {

@@ -36,6 +36,12 @@
   </section>
 
   <main id="app">
+    <section class="card" id="identityBanner" role="alert" hidden>
+      <div class="coverage partial" id="identityMsg">Conversation changed — rescanning before copy or export.</div>
+      <div class="chip-row end" style="margin-top:8px">
+        <button class="btn tonal sm" id="rescanInline">Rescan active chat</button>
+      </div>
+    </section>
     <!-- Capture -->
     <section class="card" id="cardDetect" hidden>
       <div class="card-head">
@@ -48,6 +54,7 @@
         </button>
       </div>
       <div id="coverage" class="coverage" role="status"></div>
+      <div id="warningsBanner" class="coverage visible" role="status" hidden></div>
       <div id="checkpoint" class="checkpoint" role="alertdialog" aria-labelledby="checkpointText" hidden>
         <div id="checkpointText"></div>
         <div class="supporting">Long chats take a while. If you don’t answer, it stops in a minute and keeps what it has.</div>
@@ -156,6 +163,11 @@
         <button class="filter-chip adv" data-v="txt">Plain text</button>
         <button class="filter-chip adv" data-v="json">JSON</button>
       </div>
+      <label class="switch-row" style="margin-top:8px">
+        <span>Redact secrets &amp; PII <span class="supporting" id="redactBadge"></span></span>
+        <input type="checkbox" id="optRedact" class="switch" checked>
+      </label>
+      <div class="supporting" id="mediaRedactNote" hidden>Text redaction masks text and code only; image and file binaries are not redacted.</div>
       <div class="adv">
         <label class="switch-row"><span>Timestamps</span><input type="checkbox" id="optTime" class="switch"></label>
         <label class="switch-row"><span>Hand-off note for the new chat</span><input type="checkbox" id="optHandoff" class="switch"></label>
@@ -185,7 +197,7 @@
   <div class="actionbar" id="actionbar" hidden>
     <div class="stats" id="stats" aria-live="polite"></div>
     <div class="actions">
-      <button id="stashBtn" class="icon-btn" title="Save to stash" aria-label="Save to stash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg></button>
+      <button id="stashBtn" class="icon-btn" title="Save to stash (explicit)" aria-label="Save to stash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg></button>
       <button id="download" class="btn tonal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg><span>Download</span></button>
       <button id="copy" class="btn filled"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg><span>Copy</span></button>
     </div>

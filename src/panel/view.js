@@ -104,11 +104,38 @@ export function setFormatLabels(format) {
   $('#copy span').textContent = format === 'pdf' ? 'Copy text' : 'Copy';
 }
 
-export function renderStats({ count, total, tokens, media }, warnAt) {
+export function renderStats({ count, total, tokens, media }, warnAt, blocked = false) {
   $('#selInfo').textContent = `${count} of ${total} selected`;
   $('#stats').innerHTML = `<b>${count} message${count === 1 ? '' : 's'}</b> · ~${fmtK(tokens)} tokens${media ? ` · ${media} media` : ''}` +
     (tokens > warnAt ? '<br><span class="warn">Large: narrow it with Keywords or Range</span>' : '');
-  for (const s of ['#copy', '#download', '#stashBtn']) $(s).disabled = !count;
+  for (const s of ['#copy', '#download', '#stashBtn']) $(s).disabled = blocked || !count;
+}
+
+export function renderIdentityBanner(blocked, reason = '') {
+  const banner = $('#identityBanner');
+  banner.hidden = !blocked;
+  if (blocked) {
+    $('#identityMsg').textContent = reason || 'Conversation changed or identity ambiguous. Click Rescan active chat before copying or exporting.';
+    for (const s of ['#copy', '#download', '#stashBtn']) $(s).disabled = true;
+  }
+}
+
+export function renderWarnings(warnings = []) {
+  const box = $('#warningsBanner');
+  if (!warnings.length) { box.hidden = true; box.textContent = ''; return; }
+  box.hidden = false;
+  box.innerHTML = warnings.map(w => `<div><b>${esc(w.code)}</b>: ${esc(w.message)}</div>`).join('');
+}
+
+export function renderRedaction(redaction, contentMode) {
+  const badge = $('#redactBadge');
+  if (badge) {
+    badge.textContent = redaction?.applied ? `· ${redaction.totalCount} masked` : '· OFF (unmasked)';
+  }
+  const note = $('#mediaRedactNote');
+  if (note) {
+    note.hidden = !(contentMode === 'textmedia' || contentMode === 'media');
+  }
 }
 
 export function renderStash(list, canInsert) {
@@ -121,7 +148,7 @@ export function renderStash(list, canInsert) {
         <button class="icon-btn" data-act="copy" title="Copy" aria-label="Copy">${ICON_COPY}</button>
         <button class="icon-btn" data-act="del" title="Remove" aria-label="Remove">${ICON_DELETE}</button>
       </div>
-    </div>`).join('') : '<div class="empty-sm">Nothing stashed yet. Copy or the bookmark button saves an export here.</div>';
+    </div>`).join('') : '<div class="empty-sm">Nothing stashed yet. Use the bookmark button to save an export here.</div>';
 }
 
 export function showPanel(scope) { for (const p of $$('.panel')) p.hidden = p.dataset.panel !== scope; }
